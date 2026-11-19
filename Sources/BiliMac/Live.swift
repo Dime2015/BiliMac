@@ -794,7 +794,7 @@ private struct ChatLine: View {
                     if let m = item.medal { MedalBadge(medal: m) }
                 }
                 Spacer(minLength: 4)
-                Text("¥\(price)").font(.system(size: 14, weight: .heavy)).monospacedDigit()
+                Text(verbatim: "¥\(price)").font(.system(size: 14, weight: .heavy)).monospacedDigit()
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 10).padding(.vertical, 8)
@@ -818,7 +818,7 @@ private struct MedalBadge: View {
         HStack(spacing: 0) {
             Text(medal.name).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                 .padding(.horizontal, 4)
-            Text("\(medal.level)").font(.system(size: 10, weight: .heavy)).monospacedDigit()
+            Text(verbatim: "\(medal.level)").font(.system(size: 10, weight: .heavy)).monospacedDigit()
                 .foregroundStyle(Color(hex: medal.start))
                 .padding(.horizontal, 3)
                 .frame(minWidth: 16)

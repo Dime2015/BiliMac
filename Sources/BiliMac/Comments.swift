@@ -188,7 +188,7 @@ struct CommentRow: View {
                     .buttonStyle(.pressable)
 
                     if c.level > 0 {
-                        Text("LV\(c.level)").font(.system(size: 9.5, weight: .heavy))
+                        Text(verbatim: "LV\(c.level)").font(.system(size: 9.5, weight: .heavy))
                             .foregroundStyle(c.level >= 5 ? Color(hex: 0xF0A24A) : Theme.text3)
                     }
                     if c.isUp {

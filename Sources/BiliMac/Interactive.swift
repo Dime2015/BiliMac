@@ -235,7 +235,7 @@ private struct InteractiveCard: View {
                 HStack {
                     Text(o.desc).font(.system(size: 13, weight: mine ? .bold : .medium)).lineLimit(1)
                     Spacer(minLength: 6)
-                    if answered { Text("\(Int((share * 100).rounded()))%").font(.system(size: 12, weight: .semibold, design: .monospaced)) }
+                    if answered { Text(verbatim: "\(Int((share * 100).rounded()))%").font(.system(size: 12, weight: .semibold, design: .monospaced)) }
                 }
                 .padding(.horizontal, 10)
             }

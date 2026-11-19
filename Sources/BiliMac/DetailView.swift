@@ -364,14 +364,14 @@ private struct SidePanel: View {
                         HStack {
                             Text(L("选集")).font(.system(size: 15, weight: .bold))
                             Spacer()
-                            Text("\((model.page.flatMap { d.pages.firstIndex(of: $0) } ?? 0) + 1) / \(d.pages.count)")
+                            Text(verbatim: "\((model.page.flatMap { d.pages.firstIndex(of: $0) } ?? 0) + 1) / \(d.pages.count)")
                                 .font(.system(size: 12)).foregroundStyle(Theme.text2)
                         }
                         .padding(.horizontal, 4).padding(.bottom, 4)
                         ForEach(d.pages) { p in
                             Button { model.select(p) } label: {
                                 HStack(spacing: 10) {
-                                    Text("P\(p.page)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.text3)
+                                    Text(verbatim: "P\(p.page)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.text3)
                                         .frame(width: 34, alignment: .leading)
                                     Text(p.part).lineLimit(1)
                                     Spacer()

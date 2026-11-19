@@ -390,13 +390,15 @@ private struct SeasonPage: View {
                     RegionHeader(region: region) {
                         SlidingChips(options: SeasonOrder.allCases.map { ($0, $0.title) }, selection: $order, style: .white)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "info.circle")
-                        Text(L("番剧、电影和电视剧等是 B 站的版权内容，只能在官方播放器里观看，BiliMac 无法播放。点击会在浏览器中打开。"))
-                            .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5) {
+                        Image(systemName: "safari")
+                        Text(L("在浏览器中观看"))
                     }
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(Theme.text.opacity(0.07), in: Capsule())
+                    .help(L("番剧、电影和电视剧等是 B 站的版权内容，只能在官方播放器里观看，BiliMac 无法播放。点击会在浏览器中打开。"))
                     SeasonGrid(list: list, ranked: order == .ranking, region: region)
                 }
                 .padding(.horizontal, 24)
@@ -443,8 +445,9 @@ private struct SeasonGrid: View {
                         VStack(spacing: 12) {
                             Image(systemName: "globe.asia.australia").font(.system(size: 30)).foregroundStyle(Theme.text3)
                             Text(L("没有拿到内容")).font(.system(size: 15, weight: .bold))
-                            Text(L("番剧和影视按地区授权，在中国大陆以外常常看不到。"))
+                            Label(L("可能受地区限制"), systemImage: "mappin.slash")
                                 .font(.system(size: 13)).foregroundStyle(Theme.text2)
+                                .help(L("番剧和影视按地区授权，在中国大陆以外常常看不到。"))
                             HStack(spacing: 10) {
                                 PillButton(title: L("重试")) { Task { await list.reload() } }
                                 PillButton(title: L("在浏览器中打开"), filled: true) { NSWorkspace.shared.open(region.webURL) }
@@ -484,7 +487,7 @@ private struct PosterCard: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if let rank {
-                        Text("\(rank)").font(.system(size: 15, weight: .black)).foregroundStyle(.white)
+                        Text(verbatim: "\(rank)").font(.system(size: 15, weight: .black)).foregroundStyle(.white)
                             .frame(minWidth: 28, minHeight: 28)
                             .background(rank <= 3 ? Theme.pink : .black.opacity(0.55), in: RoundedRectangle(cornerRadius: 2))
                             .padding(6)

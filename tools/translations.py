@@ -670,6 +670,46 @@ T = {
 "构建于 %@ · %@（含未提交的修改）": ("Built %@ · %@ (with uncommitted changes)", "ビルド：%1$@ · %2$@（未コミットの変更を含む）"),
 "自动（用接口默认节点快速开播，再换到下载最快的线路）": ("Auto (starts on the default node, then switches to the fastest line)", "自動（標準ノードですぐに再生し、その後いちばん速い回線に切り替え）"),
 "视频已缓冲好，但系统的音频输出没有响应，要等它超时（约 15 秒）才能开始。iOS 模拟器等程序占用扬声器时会这样，关掉它们通常就好。": ("The video is buffered, but the Mac's audio output isn't responding, so playback waits for it to time out (about 15 s). This happens when an app such as the iOS Simulator holds the speaker; quitting it usually helps.", "動画のバッファは揃っていますが、Mac の音声出力が応答しないため、タイムアウト（約 15 秒）まで再生が始まりません。iOS シミュレータなどがスピーカーを使っているときに起きます。それらを終了すると直ることが多いです。"),
+# Settings and screens that show instead of explain (short labels; longer text only in tooltips).
+"体积小 · 苹果设备通用": ("Small · plays on any Apple device", "小さい · Apple 製品ならどれでも再生可"),
+"体积最小 · 老设备可能放不了": ("Smallest · may not play on older devices", "最小 · 古い機器では再生できないことも"),
+"兼容性最好": ("Most compatible", "互換性が最も高い"),
+"MP3 需要 brew install lame": ("MP3 needs brew install lame", "MP3 には brew install lame が必要"),
+"%@ kbps · 兼容性最好 · 略有损失": ("%@ kbps · most compatible · slightly lossy", "%@ kbps · 互換性が最も高い · わずかに劣化"),
+"原始音轨 · 不重新编码": ("Original track · not re-encoded", "元の音声 · 再エンコードなし"),
+"还没有下载": ("No downloads yet", "ダウンロードはまだありません"),
+"发消息…": ("Message…", "メッセージ…"),
+"在浏览器中观看": ("Watch in browser", "ブラウザで視聴"),
+"可能受地区限制": ("Possibly region-locked", "地域制限の可能性"),
+"个性推荐": ("Personal picks", "パーソナルおすすめ"),
+"哔哩哔哩 App": ("bilibili app", "bilibili アプリ"),
+"扫一扫": ("Scan", "スキャン"),
+"「我的」": ("Me", "マイページ"),
+"登录设备里会多一台「电视」": ("A \"TV\" will appear in your signed-in devices", "ログイン端末に「テレビ」が追加されます"),
+"把海外节点改写到所选节点": ("Rewrites overseas nodes to the chosen one", "海外ノードを選んだノードに書き換えます"),
+"自动：窗口里柔和、全屏时完整": ("Auto: soft in a window, full in full screen", "自動：ウインドウでは控えめ、フルスクリーンでは最大"),
+"按 HLG / HDR10 基础层播放，更亮，和官方客户端一致": ("Plays the HLG / HDR10 base layer — brighter, like the official app", "HLG / HDR10 ベースレイヤーで再生。より明るく、公式アプリと同じ"),
+"反复卡顿时降一档，网速恢复后升回；手动选的画质不受影响": ("Steps down when playback keeps stalling and back up when the network recovers; a quality you pick by hand is left alone", "停止が続くと 1 段階下げ、回線が戻ると上げ直します。手動で選んだ画質は変更しません"),
+"硬件解码": ("Hardware decoding", "ハードウェアデコード"),
+"画面比视频本身大时，在本机放大补细节；HDR 视频不处理": ("Upscales on this Mac when the picture is shown larger than the video; HDR video is left as is", "動画より大きく表示するとき、この Mac で拡大して細部を補います。HDR 動画は処理しません"),
+"开启后起播可能慢 1–2 秒；无损和杜比音轨保持原声": ("May add 1–2 s before playback starts; lossless and Dolby tracks stay untouched", "再生開始が 1〜2 秒遅れることがあります。ロスレスとドルビーの音声はそのまま"),
+"需要大会员。也可以点播放器底栏的音质标记临时切换": ("Needs Premium. You can also switch for one video from the badge in the player bar", "大会員が必要です。プレーヤーのバーにある音質バッジからも一時的に切り替えられます"),
+"每个视频音量相近，切换视频不用再调音量": ("Keeps every video at a similar volume", "どの動画も同じくらいの音量にします"),
+"播放时不休眠": ("Stay awake while playing", "再生中はスリープしない"),
+"暂停后按系统设置照常休眠": ("Sleeps as usual once paused", "一時停止するとシステム設定どおりスリープします"),
+"按弹幕密度画出视频里最热闹的片段": ("Shows the busiest moments, based on danmaku density", "コメントの密度から盛り上がる場面を表示します"),
+"应用内全屏（T）铺满窗口；屏幕全屏（F）进入系统全屏。Esc 逐级退出": ("Fill Window (T) fills the app window; Full Screen (F) uses macOS full screen. Esc steps back out", "ウインドウ全体（T）はアプリのウインドウいっぱいに、フルスクリーン（F）は macOS のフルスクリーンに。Esc で 1 段階ずつ戻ります"),
+"鼠标移到窗口左边缘即可呼出": ("Move the pointer to the window's left edge to show it", "ポインタをウインドウの左端に移動すると表示されます"),
+"弹幕从画面里的人身后穿过；播放时会多用一些 GPU": ("Danmaku pass behind people in the picture; uses a bit more GPU", "コメントが人物の後ろを通ります。GPU を少し多く使います"),
+"历史与收藏": ("History & favorites", "履歴とお気に入り"),
+"跟着你最近的观看实时变化。需要用手机扫码授权一次；出错时自动改用网页推荐。非官方用法，有被风控的可能。": ("Follows what you've just watched. Needs a one-time scan with your phone; falls back to the web recommendations on errors. Unofficial use that may trigger bilibili's risk controls.", "最近の視聴にすぐ反応します。スマホで一度スキャンして認証が必要です。エラー時は Web 版のおすすめに切り替えます。非公式な使い方のため、リスク制御の対象になる可能性があります。"),
+"已改用网页推荐": ("Using web picks", "Web 版のおすすめを使用中"),
+"已授权": ("Authorized", "認証済み"),
+"上一个 / 下一个 · 音量": ("Previous / next · volume", "前へ / 次へ · 音量"),
+"静音": ("Mute", "ミュート"),
+"每个视频按这个顺序取第一个可用的画质": ("Each video plays the first quality in this order that it has", "各動画はこの順で最初に利用できる画質で再生されます"),
+"声音": ("Sound", "サウンド"),
+"界面": ("Interface", "表示"),
 }
 
 def esc(s): return s.replace('\\', '\\\\').replace('"', '\\"')
@@ -680,7 +720,7 @@ def source_keys(root):
         for m in re.finditer(r'\bLf?\("((?:[^"\\]|\\.)*)"', open(f).read()):
             k = m.group(1).encode().decode('unicode_escape').encode('latin1').decode('utf-8') if '\\' in m.group(1) else m.group(1)
             if k not in keys: keys.append(k)
-    for k in ["推荐", "热门", "排行榜", "历史", "稍后再看", "收藏夹", "通用", "线路", "播放", "信息显示", "弹幕", "账号", "快捷键"]:
+    for k in ["推荐", "热门", "排行榜", "历史", "稍后再看", "收藏夹", "通用", "线路", "画质", "声音", "播放", "界面", "弹幕", "账号", "快捷键"]:
         if k not in keys: keys.append(k)
     return keys
 

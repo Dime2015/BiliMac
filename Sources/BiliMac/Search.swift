@@ -338,7 +338,7 @@ private struct HotRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Text("\(rank)").font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text(verbatim: "\(rank)").font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
                     .foregroundStyle(rank <= 3 ? Theme.pink : Theme.text3)
                     .frame(width: 18)
                 Text(word.keyword).font(.system(size: 13.5)).lineLimit(1)

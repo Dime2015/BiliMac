@@ -202,7 +202,7 @@ struct DownloadPanel: View {
                         Image(systemName: qn == o.qn ? "largecircle.fill.circle" : "circle")
                             .font(.system(size: 13)).foregroundStyle(qn == o.qn ? Theme.pink : Theme.text3)
                         Text(o.label).font(.system(size: 13))
-                        if let t = tracks.first { Text("\(t.width)×\(t.height)").font(Theme.mono).foregroundStyle(Theme.text3) }
+                        if let t = tracks.first { Text(verbatim: "\(t.width)×\(t.height)").font(Theme.mono).foregroundStyle(Theme.text3) }
                         Spacer()
                         if usable, let t = tracks.min(by: { $0.bandwidth < $1.bandwidth }) {
                             let secs = Double(duration > 0 ? duration : Int(i.duration))
@@ -225,20 +225,16 @@ struct DownloadPanel: View {
 
     private func codecHint(_ c: String?) -> String {
         switch c {
-        case "HEVC": return L("体积小，苹果设备都能直接播放")
-        case "AV1": return L("体积最小，较老的设备可能放不了")
-        default: return L("兼容性最好，几乎所有设备和软件都能放")
+        case "HEVC": return L("体积小 · 苹果设备通用")
+        case "AV1": return L("体积最小 · 老设备可能放不了")
+        default: return L("兼容性最好")
         }
     }
 
     private func audioFormatHint(_ i: PlayInfo) -> String {
-        if mp3 == nil { return L("MP3 需要先安装 LAME：在终端运行 brew install lame") }
-        if audioFormat == .mp3 { return Lf("转成 %@ kbps MP3，兼容性最好，会损失一点音质", "\(MP3Encoder.bitrate)") }
-        switch audioTrack(i).map({ $0 == i.flac ? "flac" : $0 == i.dolby ? "dolby" : "aac" }) {
-        case "flac": return L("原始 FLAC 无损音轨，不重新编码")
-        case "dolby": return L("原始杜比音轨，不重新编码")
-        default: return L("原始 AAC 音轨，不重新编码，音质无损失")
-        }
+        if mp3 == nil { return L("MP3 需要 brew install lame") }
+        if audioFormat == .mp3 { return Lf("%@ kbps · 兼容性最好 · 略有损失", "\(MP3Encoder.bitrate)") }
+        return L("原始音轨 · 不重新编码")
     }
 
     private func start(_ i: PlayInfo) {
@@ -319,7 +315,7 @@ struct DownloadsPage: View {
                     if center.tasks.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "arrow.down.circle").font(.system(size: 34)).foregroundStyle(Theme.text3)
-                            Text(L("还没有下载。在视频页点「下载」按钮开始。")).foregroundStyle(Theme.text2)
+                            Text(L("还没有下载")).foregroundStyle(Theme.text2)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 60)
@@ -345,7 +341,7 @@ private struct DownloadRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             VStack(alignment: .leading, spacing: 5) {
                 Text(task.job.title).font(.system(size: 14, weight: .bold)).lineLimit(2)
-                Text("\(task.job.owner) · \(task.job.summary)").font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+                Text(verbatim: "\(task.job.owner) · \(task.job.summary)").font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)

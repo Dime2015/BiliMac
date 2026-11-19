@@ -185,7 +185,7 @@ struct FeaturedView: View {
                 Text(Lf("%@ 弹幕", "\(formatCount(item.danmaku))"))
                 if let d = item.pubdate { Text(formatRelativeDate(d)) }
                 if let p = actions.detail?.partition, !p.isEmpty { Text(p) }
-                Text("\(feed.index + 1) / \(feed.items.count)").monospacedDigit()
+                Text(verbatim: "\(feed.index + 1) / \(feed.items.count)").monospacedDigit()
             }
             .font(.system(size: 13))
             .foregroundStyle(.white.opacity(0.72))
@@ -285,7 +285,7 @@ struct FeaturedView: View {
                       count: s.map { formatCount($0.reply) }, active: showComments) { showComments.toggle() }
             if extras {
                 BarAction(icon: "text.badge.plus", help: L("稍后看")) { actions.watchLater() }
-                Text("\(feed.index + 1) / \(feed.items.count)").font(.system(size: 11, design: .monospaced))
+                Text(verbatim: "\(feed.index + 1) / \(feed.items.count)").font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45)).padding(.leading, 8).lineLimit(1).fixedSize()
             }
         }

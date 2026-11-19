@@ -289,7 +289,7 @@ struct AccountButton: View {
                     Text(app.account.name ?? "").font(.system(size: 15, weight: .bold))
                         .foregroundStyle(app.account.isVip ? Theme.pink : Theme.text).lineLimit(1)
                     HStack(spacing: 6) {
-                        Text("LV\(app.account.level)").font(.system(size: 10, weight: .heavy))
+                        Text(verbatim: "LV\(app.account.level)").font(.system(size: 10, weight: .heavy))
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
                             .foregroundStyle(.black)
@@ -441,9 +441,15 @@ private struct LibraryPanel: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(L("登录后查看历史记录、稍后再看和收藏夹")).font(.system(size: 14, weight: .bold))
-                    Text(L("用哔哩哔哩手机客户端扫码，个性化推荐和 1080P 以上画质也会一起解锁。"))
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.text2)
-                    PillButton(title: L("扫码登录"), filled: true, tint: Theme.primary) { app.showLogin = true }
+                    HStack(spacing: 5) {
+                        ForEach([("sparkles", L("个性推荐")), ("4k.tv", "1080P+")], id: \.1) { icon, text in
+                            Label(text, systemImage: icon)
+                                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.text2)
+                                .padding(.horizontal, 8).frame(height: 22)
+                                .background(Theme.text.opacity(0.07), in: Capsule())
+                        }
+                    }
+                    PillButton(title: L("扫码登录"), icon: "qrcode", filled: true, tint: Theme.primary) { app.showLogin = true }
                 }
                 .padding(16)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8))
@@ -830,10 +836,18 @@ struct LoginView: View {
             }
             .frame(width: 220, height: 220)
             Text(message).font(.system(size: 14, weight: .semibold))
-            Text(L("打开哔哩哔哩手机客户端，在「我的」右上角扫一扫")).font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+            HStack(spacing: 6) {
+                Label(L("哔哩哔哩 App"), systemImage: "iphone")
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
+                Label(L("「我的」"), systemImage: "person")
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
+                Label(L("扫一扫"), systemImage: "qrcode.viewfinder")
+            }
+            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text2)
             if kind == .appFeed {
-                Text(L("扫码后首页「推荐」会改用手机端的推荐，跟着你最近的观看实时变化。B 站账号的登录设备里会多一台「电视」。"))
-                    .font(.system(size: 12)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                Label(L("登录设备里会多一台「电视」"), systemImage: "tv")
+                    .font(.system(size: 12)).foregroundStyle(Theme.text3)
+                    .help(L("扫码后首页「推荐」会改用手机端的推荐，跟着你最近的观看实时变化。B 站账号的登录设备里会多一台「电视」。"))
             }
             HStack(spacing: 10) {
                 PillButton(title: L("取消")) { task?.cancel(); done(false) }

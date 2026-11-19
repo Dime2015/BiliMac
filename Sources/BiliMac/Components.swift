@@ -504,7 +504,7 @@ private struct FolderRow: View {
                     .contentTransition(.symbolEffect(.replace))
                 Text(folder.title).font(.system(size: 13.5))
                 Spacer()
-                Text("\(folder.count)").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                Text(verbatim: "\(folder.count)").font(.system(size: 12)).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, 10).frame(height: 36)
             .background(hover ? Theme.menuHover : .clear, in: RoundedRectangle(cornerRadius: 5))

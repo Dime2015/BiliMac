@@ -574,8 +574,8 @@ struct ControlsBar: View {
                 // The time ticks every second; drawn in an overlay over a placeholder as wide as the duration, so the
                 // tick doesn't re-lay out the bar (whose ViewThatFits rebuilds every control row) and stall the danmaku.
                 let total = formatTime(clock.duration)
-                Text("\(total) / \(total)").hidden()
-                    .overlay(alignment: .leading) { Text("\(formatTime(clock.time)) / \(total)").foregroundStyle(.white) }
+                Text(verbatim: "\(total) / \(total)").hidden()
+                    .overlay(alignment: .leading) { Text(verbatim: "\(formatTime(clock.time)) / \(total)").foregroundStyle(.white) }
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .padding(.leading, 4)
                 if let accessory { accessory.padding(.leading, 12) }

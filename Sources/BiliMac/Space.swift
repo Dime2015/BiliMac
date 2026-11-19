@@ -312,7 +312,7 @@ private struct SpaceOverview: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 20, weight: .bold))
-                if let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text3) }
+                if let count { Text(verbatim: "\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text3) }
                 Spacer()
                 if let more {
                     Button { model.select(more, scrollUp: true) } label: {
@@ -426,7 +426,7 @@ private struct CollectionCard: View {
                     .padding(.horizontal, 8).offset(y: -4)
                 Cover(url: collection.cover, width: 560)
                     .overlay(alignment: .bottomTrailing) {
-                        Label("\(collection.total)", systemImage: "list.bullet")
+                        Label(String(collection.total), systemImage: "list.bullet")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -941,7 +941,7 @@ private struct SpaceHeader: View {
                             Text(L("UP 主"))
                         }
                         if let lv = i?.level, lv > 0 {
-                            Text("LV\(lv)").font(.system(size: 10, weight: .heavy))
+                            Text(verbatim: "LV\(lv)").font(.system(size: 10, weight: .heavy))
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
                                 .foregroundStyle(.black)

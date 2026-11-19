@@ -180,7 +180,7 @@ struct LiveNowStrip: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text(L("正在直播")).font(.system(size: 17, weight: .bold))
-                    Text("\(center.followedCount)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3).monospacedDigit()
+                    Text(verbatim: "\(center.followedCount)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3).monospacedDigit()
                     Spacer()
                 }
                 ScrollView(.horizontal, showsIndicators: false) {

@@ -477,7 +477,7 @@ private struct UserHero: View {
                         }
                         .buttonStyle(.pressable)
                         if user.level > 0 {
-                            Text("LV\(user.level)").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
+                            Text(verbatim: "LV\(user.level)").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
                         }
                         if let room = user.liveRoom {
                             Button { app.openLive(room) } label: {
@@ -593,7 +593,7 @@ private struct UserRow: View {
                     HStack(spacing: 6) {
                         Text(user.name).font(.system(size: 15, weight: .bold))
                         if user.level > 0 {
-                            Text("LV\(user.level)").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
+                            Text(verbatim: "LV\(user.level)").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
                         }
                         if user.liveRoom != nil {
                             Text(L("直播中")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)

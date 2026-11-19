@@ -722,7 +722,7 @@ private struct ChatComposer: View {
                 .frame(height: height)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text(L("发消息…  Enter 发送，Shift + Enter 换行"))
+                        Text(L("发消息…"))
                             .font(.system(size: 13.5)).foregroundStyle(Theme.text3)
                             .padding(.leading, 5).padding(.top, 2)
                             .allowsHitTesting(false)

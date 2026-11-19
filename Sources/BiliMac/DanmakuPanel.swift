@@ -107,15 +107,9 @@ struct DanmakuFilterEditor: View {
                 typeChip(L("彩色"), "paintpalette", $s.danmakuBlockColor)
             }
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L("屏蔽等级")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text2)
-                        .lineLimit(1).minimumScaleFactor(0.85)
-                    if !compact {
-                        Text(L("按 B 站给每条弹幕的评分隐藏低质量弹幕，等级越高屏蔽越多"))
-                            .font(.system(size: 11.5)).foregroundStyle(Theme.text3)
-                    }
-                }
-                .frame(width: compact ? 88 : nil, alignment: .leading)
+                Text(L("屏蔽等级")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text2)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .frame(width: compact ? 88 : nil, alignment: .leading)
                 if !compact { Spacer() }
                 ThinSlider(value: Binding(get: { Double(s.danmakuLevel) / 10 },
                                           set: { s.danmakuLevel = Int(($0 * 10).rounded()) }))
@@ -124,6 +118,7 @@ struct DanmakuFilterEditor: View {
                     .font(Theme.mono).foregroundStyle(s.danmakuLevel == 0 ? Theme.text3 : Theme.pink)
                     .frame(width: 40, alignment: .trailing)
             }
+            .help(L("按 B 站给每条弹幕的评分隐藏低质量弹幕，等级越高屏蔽越多"))
             HStack {
                 Text(Lf("屏蔽列表 %@", "\(s.danmakuBlocklist.count)")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text2)
                 Spacer()
@@ -315,8 +310,9 @@ private struct DanmakuComposer: View {
                     HStack(spacing: 12) {
                         SlidingChips(options: [(1, L("滚动")), (5, L("顶部")), (4, L("底部"))], selection: $mode, style: .white)
                             .scaleEffect(0.9, anchor: .leading)
+                            .help(L("在当前播放位置发送；彩色、顶部和底部弹幕可能需要更高的账号等级或大会员"))
                         Spacer(minLength: 0)
-                        Text("\(text.count)/100").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text3)
+                        Text(verbatim: "\(text.count)/100").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text3)
                     }
                     HStack(spacing: 7) {
                         ForEach(Self.colors, id: \.self) { c in
@@ -330,9 +326,6 @@ private struct DanmakuComposer: View {
                             .buttonStyle(.pressable)
                         }
                     }
-                    Text(L("在当前播放位置发送；彩色、顶部和底部弹幕可能需要更高的账号等级或大会员"))
-                        .font(.system(size: 10.5)).foregroundStyle(Theme.text3)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(12)
