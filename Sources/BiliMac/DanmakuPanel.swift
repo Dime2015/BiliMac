@@ -265,7 +265,7 @@ struct DanmakuSendButton: View {
     }
 }
 
-private struct DanmakuComposer: View {
+struct DanmakuComposer: View {
     @ObservedObject var controller: PlayerController
     let done: () -> Void
     @ObservedObject private var app = AppModel.shared
@@ -291,7 +291,9 @@ private struct DanmakuComposer: View {
                             .font(.system(size: 13.5))
                             .focused($focused)
                             .onSubmit { send() }
+                            #if os(macOS)
                             .onExitCommand { done() }
+                            #endif
                             .onChange(of: text) { _, t in if t.count > 100 { text = String(t.prefix(100)) } }
                             .padding(.horizontal, 10)
                             .frame(height: 32)

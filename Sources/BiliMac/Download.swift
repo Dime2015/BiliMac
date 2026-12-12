@@ -1,6 +1,8 @@
-import AppKit
 import AVFoundation
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - What to download
 
@@ -57,6 +59,7 @@ enum MP3Encoder {
     case lame(String), ffmpeg(String)
 
     static var found: MP3Encoder? {
+        #if os(macOS)
         let fm = FileManager.default
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
             if fm.isExecutableFile(atPath: dir + "/lame") { return .lame(dir + "/lame") }
@@ -64,6 +67,7 @@ enum MP3Encoder {
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
             if fm.isExecutableFile(atPath: dir + "/ffmpeg") { return .ffmpeg(dir + "/ffmpeg") }
         }
+        #endif
         return nil
     }
 
@@ -331,6 +335,7 @@ enum MediaWriter {
 
     /// Decodes the audio to 16-bit stereo PCM and streams it into LAME (or ffmpeg).
     static func mp3(from audio: URL, to out: URL, encoder: MP3Encoder, title: String, artist: String, cover: URL?) async throws {
+        #if os(macOS)
         try? FileManager.default.removeItem(at: out)
         let asset = AVURLAsset(url: audio)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
@@ -403,6 +408,9 @@ enum MediaWriter {
             let msg = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             throw APIError(description: Lf("MP3 编码失败：%@", msg.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
+        #else
+        throw APIError(description: L("此平台不支持 MP3 转码"))
+        #endif
     }
 
     /// Title, author and cover for MP4 / M4A (iTunes keys) or MOV (QuickTime keys).
@@ -457,7 +465,13 @@ final class DownloadTask: ObservableObject, Identifiable {
             do {
                 let url = try await self.run()
                 self.state = .done(url)
-                AppModel.shared.notify(Lf("下载完成：%@", self.job.title)) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                AppModel.shared.notify(Lf("下载完成：%@", self.job.title)) {
+                    #if os(macOS)
+                    Platform.revealFile(url)
+                    #else
+                    AppModel.shared.go(.downloads)
+                    #endif
+                }
             } catch is CancellationError {
                 self.state = .cancelled
             } catch {

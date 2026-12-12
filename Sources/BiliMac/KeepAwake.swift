@@ -1,5 +1,9 @@
 import Foundation
+#if os(macOS)
 import IOKit.pwr_mgt
+#elseif os(iOS)
+import UIKit
+#endif
 
 /// 播放时不休眠: while a video or live room is playing (or buffering to play), keeps the display on and the Mac
 /// awake, so it doesn't dim and sleep halfway through because nobody touched the keyboard or mouse. AVPlayer's
@@ -10,7 +14,9 @@ final class KeepAwake: @unchecked Sendable {
 
     private let lock = NSLock()
     private var playing: Set<ObjectIdentifier> = []
+    #if os(macOS)
     private var assertion: IOPMAssertionID = 0
+    #endif
     private var held = false
 
     /// Reports whether `owner` (a player) is playing. Call with false when it stops or goes away.
@@ -29,6 +35,7 @@ final class KeepAwake: @unchecked Sendable {
     }
 
     private func apply() {
+        #if os(macOS)
         let want = !playing.isEmpty && AppSettings.shared.keepAwake
         guard want != held else { return }
         if want {
@@ -43,5 +50,17 @@ final class KeepAwake: @unchecked Sendable {
             IOPMAssertionRelease(assertion)
             held = false
         }
+        #elseif os(iOS)
+        let hasPlaying = !playing.isEmpty
+        DispatchQueue.main.async {
+            let want = hasPlaying
+                && (AppSettings.shared.keepAwake || ExternalDisplayManager.shared.dimScreenForExternalPlayback)
+                && !ExternalDisplayManager.shared.isExternalPlaybackActive
+            if UIApplication.shared.isIdleTimerDisabled != want {
+                UIApplication.shared.isIdleTimerDisabled = want
+            }
+        }
+        held = hasPlaying
+        #endif
     }
 }

@@ -1,7 +1,8 @@
-import AppKit
 import Combine
 import AVFoundation
 import SwiftUI
+#if os(macOS)
+import AppKit
 
 final class PlayerLayerNSView: NSView {
     let playerLayer = AVPlayerLayer()
@@ -21,6 +22,7 @@ struct VideoLayer: NSViewRepresentable {
     let player: AVPlayer
     /// How far HDR may go above the interface's white (nil = system decides).
     var dynamicRange: HDRBrightness? = nil
+    var enablesPiP: Bool = false
     func makeNSView(context: Context) -> PlayerLayerNSView {
         let v = PlayerLayerNSView()
         v.playerLayer.player = player
@@ -43,6 +45,40 @@ struct VideoLayer: NSViewRepresentable {
     }
     static func dismantleNSView(_ v: PlayerLayerNSView, coordinator: ()) { v.playerLayer.player = nil }
 }
+#elseif os(iOS)
+import UIKit
+
+struct VideoLayer: UIViewRepresentable {
+    let player: AVPlayer
+    var dynamicRange: HDRBrightness? = nil
+    var enablesPiP: Bool = false
+    var isExternalDisplayLayer: Bool = false
+    func makeUIView(context: Context) -> PlayerLayerUIView {
+        let v = PlayerLayerUIView()
+        v.bind(player: player, enablesPiP: enablesPiP, isExternalDisplayLayer: isExternalDisplayLayer)
+        apply(v)
+        return v
+    }
+    func updateUIView(_ v: PlayerLayerUIView, context: Context) {
+        v.bind(player: player, enablesPiP: enablesPiP, isExternalDisplayLayer: isExternalDisplayLayer)
+        apply(v)
+    }
+    private func apply(_ v: PlayerLayerUIView) {
+        guard #available(iOS 26.0, *), let r = dynamicRange else { return }
+        let want: CALayer.DynamicRange
+        switch r {
+        case .full, .auto: want = .high
+        case .soft: want = .constrainedHigh
+        case .sdr: want = .standard
+        }
+        if v.playerLayer.preferredDynamicRange != want { v.playerLayer.preferredDynamicRange = want }
+    }
+    static func dismantleUIView(_ v: PlayerLayerUIView, coordinator: ()) {
+        ExternalDisplayManager.shared.unregister(view: v)
+        v.playerLayer.player = nil
+    }
+}
+#endif
 
 /// Decides when the player's chrome (controls, info strip, scrims, overlays) is shown.
 /// Shown while the pointer moves, while paused or buffering, while the pointer rests on the controls,
@@ -87,7 +123,9 @@ final class PlayerChrome: ObservableObject {
 
     private func show() {
         task?.cancel()
-        if !visible { withAnimation(Motion.pop) { visible = true } }
+        if !visible {
+            withAnimation(Platform.isIOS ? .easeOut(duration: 0.16) : Motion.pop) { visible = true }
+        }
     }
 
     private func schedule(after secs: Double = 2.5) {
@@ -99,6 +137,16 @@ final class PlayerChrome: ObservableObject {
         }
     }
 
+    func toggleVisible() {
+        if visible {
+            task?.cancel()
+            holdUntil = .distantPast
+            withAnimation(.easeOut(duration: Platform.isIOS ? 0.22 : 0.25)) { visible = false }
+        } else {
+            activity()
+        }
+    }
+
     private func evaluate() {
         if Env.pinChrome { return }
         let held = holdUntil.timeIntervalSinceNow
@@ -106,8 +154,10 @@ final class PlayerChrome: ObservableObject {
         let mustShow = !(clock?.playing ?? false) || (clock?.waiting ?? false) || hoveringControls || FloatingCenter.shared.isOpen
         if mustShow { schedule(); return }
         guard Date().timeIntervalSince(lastActivity) >= 2.4 else { schedule(after: 0.5); return }
-        withAnimation(.easeOut(duration: 0.4)) { visible = false }
+        withAnimation(.easeOut(duration: Platform.isIOS ? 0.26 : 0.4)) { visible = false }
+        #if os(macOS)
         if hoveringSurface { NSCursor.setHiddenUntilMouseMoves(true) }
+        #endif
     }
 }
 
@@ -121,15 +171,27 @@ struct PlayerSurface<Overlay: View>: View {
     var onAppFull: (() -> Void)? = nil
     var onScreenFull: (() -> Void)? = nil
     var onDoubleClick: (() -> Void)? = nil
-    /// Room kept clear at the top (精选's title row, traffic lights) and right (精选's up-next column).
+    /// Room kept clear at the top (精选's title row, traffic lights), bottom (fullscreen home indicator), and right (精选's up-next column).
     var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
     var trailingInset: CGFloat = 0
+    /// Optional custom backdrop behind letterboxed video (e.g., ambient blurred cover in portrait 精选).
+    var backdrop: AnyView? = nil
     /// Title / channel shown at the top-left of the player (outside layout).
     var header: PlayerHeader? = nil
     /// Controls at the far top-left (the video page's back button): in the top bar, or over the picture.
     var topLeading: AnyView? = nil
+    /// Controls at the far top-right (fullscreen minimize / close): in the top bar, or over the picture.
+    var topTrailing: AnyView? = nil
     /// Room for the window's traffic lights at the top-left.
     var headerLeadingInset: CGFloat = 0
+    /// Called when the user swipes down from the top/middle of the windowed player to minimize it to the bottom bar.
+    var onMinimize: (() -> Void)? = nil
+    /// Interactive whole-page minimize callbacks for iPadOS windowed detail view.
+    var onMinimizeDrag: ((CGFloat) -> Void)? = nil
+    var onMinimizeEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    /// Called when the user swipes down from the top/middle of the fullscreen player to exit fullscreen.
+    var onSwipeExitFull: (() -> Void)? = nil
     /// Size the picture area to 16:9 (inline player) instead of filling the space given.
     var fitVideo = false
     /// Extra controls in the bottom bar (精选's like / coin / … buttons).
@@ -143,18 +205,33 @@ struct PlayerSurface<Overlay: View>: View {
     var cornerAccessory: AnyView? = nil
     /// Pointer over the corner panel (it also keeps the chrome up).
     var onCornerHover: ((Bool) -> Void)? = nil
+    /// Disabled on vertical-feed pages (精选) so vertical swipes can switch videos instead.
+    var allowVerticalControlGestures: Bool = true
+    var onChromeVisibleChange: ((Bool) -> Void)? = nil
     @ViewBuilder var overlay: (Bool) -> Overlay
     @ObservedObject private var settings = AppSettings.shared
+    #if os(iOS)
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    #endif
     @StateObject private var ui = PlayerChrome()
     @Namespace private var headerNS
     @State private var headerCardHeight: CGFloat = 0
     @State private var cornerHovered = false
+    @State private var dismissDragOffset: CGFloat = 0
+    @State private var topLeadingWidth: CGFloat = 0
+    @State private var topTrailingWidth: CGFloat = 0
+    @State private var infoStripWidth: CGFloat = 0
+    @State private var overlayStripWidths: [CGFloat] = []
 
     var body: some View {
         Group {
             // Full screen always uses the overlay layout: the bars fade out while you watch and come back on
             // a pointer move, a pause or a menu (the outside layout keeps them up, which isn't immersive).
+            #if os(iOS)
+            if chrome == .full && settings.chromeLayout == .outside && mode == .normal { outsideBody } else { overlayBody }
+            #else
             if chrome == .full && settings.chromeLayout == .outside && mode != .screenFull { outsideBody } else { overlayBody }
+            #endif
         }
         // The player is always dark, whatever the app's appearance.
         .environment(\.colorScheme, .dark)
@@ -189,16 +266,50 @@ struct PlayerSurface<Overlay: View>: View {
 
     private var cardOpen: Bool { expandingHeader && header != nil && ui.visible }
 
-    private var outsideBody: some View {
+    @ViewBuilder private var outsideBody: some View {
+        let swipeDismissAction: (() -> Void)? = onMinimize ?? onSwipeExitFull
+        let swipeDismissHint = onMinimize != nil ? L("缩到底栏继续播放") : L("退出全屏")
+        let pullProgress = min(max(dismissDragOffset / 120, 0), 1)
         VStack(spacing: 0) {
             PlayerTopBar(controller: controller, leading: topLeading, header: cardOpen ? nil : header, leadingInset: headerLeadingInset,
-                         showStrip: settings.infoOverlay != .off, ns: expandingHeader ? headerNS : nil)
+                         showStrip: settings.infoOverlay != .off, trailing: topTrailing, ns: expandingHeader ? headerNS : nil)
             ZStack {
                 Color.black
+                #if os(iOS)
+                let externalActive = controller.isExternalPlaybackActive || extDisplay.isDedicatedExternalActive
+                if externalActive {
+                    Color.black
+                } else {
+                    PlayerPicture(controller: controller, mode: mode)
+                }
+                if !extDisplay.isDedicatedExternalActive {
+                    DanmakuOverlay(controller: controller)
+                }
+                TouchPlayerGestureLayer(controller: controller, ui: ui, allowVerticalDrag: allowVerticalControlGestures,
+                                        onSwipeDownDismiss: swipeDismissAction, dismissHint: swipeDismissHint,
+                                        dismissOffset: $dismissDragOffset) {
+                    if expandingHeader || cornerAccessory != nil { ui.toggleVisible() }
+                    else { controller.togglePlay() }
+                }
+                if externalActive {
+                    ExternalPlaybackOverlay(qualityText: controller.badge)
+                }
+                if chrome == .full && onMinimize != nil && mode == .normal {
+                    Capsule()
+                        .fill(.white.opacity(0.35))
+                        .frame(width: 36, height: 4)
+                        .padding(.top, 7)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .opacity(ui.visible ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+                #else
                 PlayerPicture(controller: controller, mode: mode)
                 DanmakuOverlay(controller: controller)
                 PictureClickLayer(onDoubleClick: onDoubleClick ?? onAppFull) { controller.togglePlay() }
+                #endif
                 PhaseOverlay(controller: controller)
+                PreviewOverlay(controller: controller)
                 FlashView(controller: controller)
                 if settings.showStats {
                     // Updates every second: in an overlay, like `InfoStrip`.
@@ -230,6 +341,8 @@ struct PlayerSurface<Overlay: View>: View {
                         accessory: barAccessory, solid: true)
         }
         .background(Color.black)
+        .offset(y: dismissDragOffset * 0.45)
+        .scaleEffect(1 - pullProgress * 0.06)
         // Legibility scrim, then the card on top of it.
         .overlay(alignment: .top) {
             LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -253,6 +366,10 @@ struct PlayerSurface<Overlay: View>: View {
             ui.clock = controller.clock
             ui.activity()
             if introHold > 0 { ui.hold(introHold) }
+            onChromeVisibleChange?(ui.visible)
+        }
+        .onChange(of: ui.visible) { _, v in
+            onChromeVisibleChange?(v)
         }
         .animation(Motion.page, value: settings.showStats)
     }
@@ -262,6 +379,167 @@ struct PlayerSurface<Overlay: View>: View {
     @ViewBuilder private var overlayBody: some View {
         let show = chrome == .full && ui.visible
         let stripShown = chrome == .full && (settings.infoOverlay == .always || (settings.infoOverlay == .auto && show))
+        let swipeDismissAction: (() -> Void)? = onMinimize ?? onSwipeExitFull
+        let swipeDismissHint = onMinimize != nil ? L("缩到底栏继续播放") : L("退出全屏")
+        let pullProgress = min(max(dismissDragOffset / 120, 0), 1)
+        #if os(iOS)
+        GeometryReader { g in
+            let externalActive = controller.isExternalPlaybackActive || extDisplay.isDedicatedExternalActive
+            ZStack {
+                if let backdrop, !externalActive {
+                    backdrop
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                } else {
+                    Color.black
+                }
+                if externalActive {
+                    Color.black
+                } else {
+                    PlayerPicture(controller: controller, mode: mode)
+                        .frame(width: g.size.width, height: g.size.height)
+                }
+                if !extDisplay.isDedicatedExternalActive {
+                    DanmakuOverlay(controller: controller, topInset: chrome == .full ? topInset + 56 : 0, bottomInset: chrome == .full ? 64 + bottomInset : 0)
+                        .frame(width: g.size.width, height: g.size.height)
+                }
+                TouchPlayerGestureLayer(controller: controller, ui: ui, allowVerticalDrag: allowVerticalControlGestures,
+                                        onSwipeDownDismiss: swipeDismissAction,
+                                        onMinimizeDrag: onMinimizeDrag,
+                                        onMinimizeEnd: onMinimizeEnd,
+                                        dismissHint: swipeDismissHint,
+                                        dismissOffset: $dismissDragOffset) {
+                    ui.toggleVisible()
+                }
+                .frame(width: g.size.width, height: g.size.height)
+                if externalActive {
+                    ExternalPlaybackOverlay(qualityText: controller.badge)
+                        .frame(width: g.size.width, height: g.size.height)
+                }
+
+                // Scrims live under every piece of chrome, never above it.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 120 + topInset)
+                        .opacity(stripShown || show ? 1 : 0)
+                    Spacer()
+                    LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 200 + bottomInset)
+                        .opacity(show ? 1 : 0)
+                }
+                .frame(width: g.size.width, height: g.size.height)
+                .allowsHitTesting(false)
+
+                overlay(show)
+                    .frame(width: g.size.width, height: g.size.height)
+                corner(visible: show, top: topInset + 52)
+                    .frame(width: g.size.width, height: g.size.height, alignment: .topTrailing)
+                InteractiveOverlay(controller: controller)
+                    .frame(width: g.size.width, height: g.size.height)
+                PhaseOverlay(controller: controller)
+                    .frame(width: g.size.width, height: g.size.height)
+                PreviewOverlay(controller: controller, topInset: chrome == .full ? topInset + 40 : 0)
+                    .frame(width: g.size.width, height: g.size.height)
+                FlashView(controller: controller)
+                    .frame(width: g.size.width, height: g.size.height)
+
+                if chrome == .full && onMinimize != nil && mode == .normal {
+                    Capsule()
+                        .fill(.white.opacity(0.35))
+                        .frame(width: 36, height: 4)
+                        .padding(.top, topInset + 5)
+                        .frame(width: g.size.width, height: g.size.height, alignment: .top)
+                        .opacity(show ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+
+                if chrome == .full {
+                    if settings.showStats {
+                        Color.clear
+                            .overlay(alignment: .topLeading) {
+                                StatsPanel(controller: controller)
+                                    .padding(.leading, 16)
+                                    .padding(.top, topInset + 52)
+                            }
+                            .frame(width: g.size.width, height: g.size.height)
+                            .transition(.opacity)
+                    }
+
+                    // Unified fixed-anchor top bar: ZERO padding/frame dependency on `show` or `stripShown` -> zero drift & zero width overflow!
+                    HStack(alignment: .center, spacing: 8) {
+                        if let topLeading {
+                            topLeading
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(3)
+                                .opacity(show ? 1 : 0)
+                                .allowsHitTesting(show)
+                        }
+                        if let header {
+                            PlayerHeaderView(header: header)
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                                .clipped()
+                                .opacity(show ? 1 : 0)
+                                .allowsHitTesting(show && (header.onTap != nil || header.onOwnerTap != nil))
+                        } else {
+                            Spacer(minLength: 8)
+                        }
+                        if settings.infoOverlay != .off {
+                            FirstFit(widths: overlayStripWidths, height: 26) { Color.clear }
+                                .frame(maxWidth: header != nil ? min(g.size.width * 0.36, 320) : min(g.size.width * 0.65, 520), alignment: .trailing)
+                                .layoutPriority(2)
+                                .overlay(alignment: .trailing) {
+                                    InfoStrip(controller: controller, active: stripShown) { overlayStripWidths = $0 }
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                        .clipped()
+                                }
+                                .opacity(stripShown ? 1 : 0)
+                                .allowsHitTesting(false)
+                        }
+                        if let topTrailing {
+                            topTrailing
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(3)
+                                .opacity(show ? 1 : 0)
+                                .allowsHitTesting(show)
+                        }
+                    }
+                    .padding(.leading, 12 + headerLeadingInset)
+                    .padding(.trailing, 12)
+                    .padding(.top, topInset + 8)
+                    .frame(width: g.size.width, height: g.size.height, alignment: .top)
+
+                    ControlsBar(controller: controller, mode: mode, onAppFull: onAppFull, onScreenFull: onScreenFull,
+                                accessory: barAccessory, solid: false, bottomInset: bottomInset, visible: show)
+                        .padding(.trailing, trailingInset)
+                        .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+                        .opacity(show ? 1 : 0)
+                        .allowsHitTesting(show)
+
+                    Color.clear
+                        .frame(height: 2)
+                        .overlay {
+                            if !show { MiniProgress(clock: controller.clock) }
+                        }
+                        .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
+        }
+        .clipped()
+        .offset(y: onMinimizeDrag == nil ? dismissDragOffset * 0.45 : 0)
+        .scaleEffect(onMinimizeDrag == nil ? (1 - pullProgress * 0.06) : 1)
+        .onAppear {
+            ui.clock = controller.clock
+            ui.activity()
+            if introHold > 0 { ui.hold(introHold) }
+            onChromeVisibleChange?(ui.visible)
+        }
+        .onChange(of: ui.visible) { _, v in
+            onChromeVisibleChange?(v)
+        }
+        .animation(Motion.page, value: settings.showStats)
+        #else
         ZStack {
             Color.black
             PlayerPicture(controller: controller, mode: mode)
@@ -289,21 +567,34 @@ struct PlayerSurface<Overlay: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             InteractiveOverlay(controller: controller)
             PhaseOverlay(controller: controller)
+            PreviewOverlay(controller: controller, topInset: chrome == .full ? topInset + 40 : 0)
             FlashView(controller: controller)
             if chrome == .full, let topLeading {
                 topLeading
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { topLeadingWidth = $0 }
                     .padding(.leading, 10 + headerLeadingInset)
                     .padding(.top, topInset + 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .opacity(show ? 1 : 0)
                     .allowsHitTesting(show)
             }
+            if chrome == .full, let topTrailing {
+                topTrailing
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { topTrailingWidth = $0 }
+                    .padding(.trailing, 10)
+                    .padding(.top, topInset + 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .opacity(show ? 1 : 0)
+                    .allowsHitTesting(show)
+            }
             if chrome == .full, let header {
                 PlayerHeaderView(header: header)
-                    .padding(.leading, 16 + headerLeadingInset)
+                    .padding(.leading, topLeading != nil ? (10 + headerLeadingInset + topLeadingWidth + 6) : (16 + headerLeadingInset))
+                    .padding(.trailing, max(16, (topTrailing != nil && show ? topTrailingWidth + 20 : 16) + (stripShown ? infoStripWidth + 14 : 0)))
                     .padding(.top, topInset + 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .opacity(show ? 1 : 0)
+                    .allowsHitTesting(show && (header.onTap != nil || header.onOwnerTap != nil))
             }
 
             if chrome == .full {
@@ -319,16 +610,28 @@ struct PlayerSurface<Overlay: View>: View {
                 }
                 // The strip changes every second: in an overlay its ticks can't re-lay out the player, or anything
                 // laid out beside it (精选's comments, the video page) — see `InfoStrip`.
-                Color.clear
-                    .overlay(alignment: .topTrailing) {
-                        InfoStrip(controller: controller)
+                GeometryReader { g in
+                    let trailingPad: CGFloat = (topTrailing != nil && show) ? (10 + topTrailingWidth + 8) : 16
+                    let leadingReserve: CGFloat = (topLeading != nil && show)
+                        ? (10 + headerLeadingInset + topLeadingWidth + (header != nil ? 170 : 12))
+                        : (header != nil && show ? min(g.size.width * 0.38, 220) : 16)
+                    let avail = g.size.width - leadingReserve - trailingPad
+                    if avail >= 64 {
+                        InfoStrip(controller: controller, active: stripShown)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { infoStripWidth = $0 }
+                            .frame(maxWidth: avail, alignment: .trailing)
+                            .clipped()
                             .padding(.top, topInset + 14)
-                            .padding(.trailing, 16)
+                            .padding(.trailing, trailingPad)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    } else {
+                        Color.clear.frame(width: 0, height: 0).onAppear { infoStripWidth = 0 }
                     }
-                    .opacity(stripShown ? 1 : 0)
-                    .allowsHitTesting(false)
+                }
+                .opacity(stripShown ? 1 : 0)
+                .allowsHitTesting(false)
                 ControlsBar(controller: controller, mode: mode, onAppFull: onAppFull, onScreenFull: onScreenFull,
-                            accessory: barAccessory, solid: false)
+                            accessory: barAccessory, solid: false, visible: show)
                     .onHover { ui.hoveringControls = $0 }
                     .padding(.trailing, trailingInset)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -336,13 +639,18 @@ struct PlayerSurface<Overlay: View>: View {
                     .offset(y: show ? 0 : 10)
                     .allowsHitTesting(show)
                 // While the chrome rests, a hairline keeps progress visible.
-                MiniProgress(clock: controller.clock)
+                Color.clear
+                    .frame(height: 2)
+                    .overlay {
+                        if !show { MiniProgress(clock: controller.clock) }
+                    }
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .opacity(show ? 0 : 1)
                     .allowsHitTesting(false)
             }
         }
         .clipped()
+        .offset(y: dismissDragOffset * 0.45)
+        .scaleEffect(1 - pullProgress * 0.06)
         .contentShape(Rectangle())
         .onContinuousHover { phase in
             switch phase {
@@ -356,19 +664,35 @@ struct PlayerSurface<Overlay: View>: View {
         .onAppear {
             ui.clock = controller.clock
             ui.activity()
+            if introHold > 0 { ui.hold(introHold) }
+            onChromeVisibleChange?(ui.visible)
+        }
+        .onChange(of: ui.visible) { _, v in
+            onChromeVisibleChange?(v)
         }
         .animation(Motion.page, value: settings.showStats)
+        #endif
     }
 }
 
 extension PlayerSurface where Overlay == EmptyView {
     init(controller: PlayerController, chrome: Chrome = .full, mode: PlayerMode = .normal,
          onAppFull: (() -> Void)? = nil, onScreenFull: (() -> Void)? = nil,
-         onDoubleClick: (() -> Void)? = nil, topInset: CGFloat = 0, trailingInset: CGFloat = 0,
-         header: PlayerHeader? = nil, topLeading: AnyView? = nil, headerLeadingInset: CGFloat = 0, fitVideo: Bool = false) {
+         onDoubleClick: (() -> Void)? = nil, topInset: CGFloat = 0, bottomInset: CGFloat = 0, trailingInset: CGFloat = 0,
+         backdrop: AnyView? = nil, header: PlayerHeader? = nil, topLeading: AnyView? = nil, topTrailing: AnyView? = nil,
+         headerLeadingInset: CGFloat = 0, onMinimize: (() -> Void)? = nil,
+         onMinimizeDrag: ((CGFloat) -> Void)? = nil, onMinimizeEnd: ((CGFloat, CGFloat) -> Void)? = nil,
+         onSwipeExitFull: (() -> Void)? = nil, fitVideo: Bool = false,
+         allowVerticalControlGestures: Bool = true,
+         onChromeVisibleChange: ((Bool) -> Void)? = nil) {
         self.init(controller: controller, chrome: chrome, mode: mode, onAppFull: onAppFull, onScreenFull: onScreenFull,
-                  onDoubleClick: onDoubleClick, topInset: topInset, trailingInset: trailingInset,
-                  header: header, topLeading: topLeading, headerLeadingInset: headerLeadingInset, fitVideo: fitVideo) { _ in EmptyView() }
+                  onDoubleClick: onDoubleClick, topInset: topInset, bottomInset: bottomInset, trailingInset: trailingInset,
+                  backdrop: backdrop, header: header, topLeading: topLeading, topTrailing: topTrailing,
+                  headerLeadingInset: headerLeadingInset, onMinimize: onMinimize,
+                  onMinimizeDrag: onMinimizeDrag, onMinimizeEnd: onMinimizeEnd,
+                  onSwipeExitFull: onSwipeExitFull, fitVideo: fitVideo,
+                  allowVerticalControlGestures: allowVerticalControlGestures,
+                  onChromeVisibleChange: onChromeVisibleChange) { _ in EmptyView() }
     }
 }
 
@@ -412,6 +736,19 @@ struct PlayerHeaderView: View {
             }
             if !header.owner.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
+                    #if os(iOS)
+                    Button { header.onOwnerTap?() } label: {
+                        Text(header.owner).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(header.onOwnerTap == nil)
+                    .help(header.onOwnerTap == nil ? "" : L("查看 UP 主主页"))
+                    .matched("owner", ns)
+                    if let counts {
+                        Text(counts).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.42)).lineLimit(1)
+                    }
+                    #else
                     Button { header.onOwnerTap?() } label: {
                         Text(header.owner).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
                             .fixedSize()
@@ -425,7 +762,11 @@ struct PlayerHeaderView: View {
                         Text(counts).font(.system(size: 10, weight: .medium)).monospacedDigit()
                             .foregroundStyle(.white.opacity(0.42)).lineLimit(1).fixedSize()
                     }
+                    #endif
                 }
+                #if os(iOS)
+                .frame(maxWidth: 150, alignment: .leading)
+                #endif
             }
             Button { header.onTap?() } label: {
                 Text(header.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
@@ -433,6 +774,9 @@ struct PlayerHeaderView: View {
             }
             .buttonStyle(.plain)
             .disabled(header.onTap == nil)
+            #if os(iOS)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            #endif
             .help(header.onTap == nil ? header.title : L("打开视频页"))
         }
     }
@@ -445,25 +789,39 @@ struct PlayerTopBar: View {
     let header: PlayerHeader?
     let leadingInset: CGFloat
     let showStrip: Bool
+    var trailing: AnyView? = nil
     var ns: Namespace.ID? = nil
     /// Widths of the strip's forms, as it reports them.
     @State private var stripWidths: [CGFloat] = []
     var body: some View {
-        HStack(spacing: 16) {
-            if let leading { leading }
+        HStack(spacing: 12) {
+            if let leading {
+                leading
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+            }
             if let header { PlayerHeaderView(header: header, ns: ns) }
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
             // The strip changes every second, so it's drawn over an empty room (a tick can't re-lay out the bar).
             // The room is the fullest form that fits, as a ViewThatFits would pick, and is offered space before the
             // title, so the title truncates rather than run under the strip.
             FirstFit(widths: showStrip ? stripWidths : [], height: 26) { Color.clear }
                 .layoutPriority(1)
                 .overlay(alignment: .trailing) {
-                    if showStrip { InfoStrip(controller: controller, plain: true) { stripWidths = $0 } }
+                    if showStrip {
+                        InfoStrip(controller: controller, plain: true, active: showStrip) { stripWidths = $0 }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .clipped()
+                    }
                 }
+            if let trailing {
+                trailing
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+            }
         }
         .padding(.leading, (leading == nil ? 14 : 6) + leadingInset)
-        .padding(.trailing, 14)
+        .padding(.trailing, trailing == nil ? 14 : 6)
         .frame(height: 38)
         .background(Color.black)
     }
@@ -489,15 +847,60 @@ private struct PhaseOverlay: View {
         switch controller.phase {
         case .failed(let msg):
             VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 26))
+                Image(systemName: controller.notice == nil ? "exclamationmark.triangle" : "lock").font(.system(size: 26))
                 Text(msg).multilineTextAlignment(.center).frame(maxWidth: 420).font(.system(size: 13.5))
-                PillButton(title: L("重试"), filled: true, tint: .white) { controller.retry() }
+                if let n = controller.notice {
+                    // Trying again won't change a region licence or DRM; the official page is the way to watch.
+                    if let u = n.url { PillButton(title: n.action, filled: true, tint: .white) { Platform.openURL(u) } }
+                } else {
+                    PillButton(title: L("重试"), filled: true, tint: .white) { controller.retry() }
+                }
             }
             .padding(24)
         case .loading:
             ProgressView().controlSize(.large).tint(.white)
         default:
             if clock.waiting { ProgressView().tint(.white) }
+        }
+    }
+}
+
+/// 试看: a label at the top while the clip plays, and a curtain with the way to the full video when it ends.
+private struct PreviewOverlay: View {
+    @ObservedObject var controller: PlayerController
+    var topInset: CGFloat = 0
+
+    var body: some View {
+        if let p = controller.preview {
+            if p.ended {
+                ZStack {
+                    Color.black.opacity(0.72)
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.fill").font(.system(size: 26))
+                        Text(L("试看结束")).font(.system(size: 17, weight: .bold))
+                        Text(p.notice.message).multilineTextAlignment(.center).frame(maxWidth: 420)
+                            .font(.system(size: 13.5)).foregroundStyle(.white.opacity(0.8))
+                        HStack(spacing: 10) {
+                            if let u = p.notice.url {
+                                PillButton(title: p.notice.action, filled: true, tint: .white) { Platform.openURL(u) }
+                            }
+                            PillButton(title: L("重新试看"), tint: .white) { controller.replayPreview() }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(24)
+                }
+                .transition(.opacity)
+            } else {
+                Text(Lf("试看 %@ · %@", formatTime(p.clip.length), p.notice.message))
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                    .padding(.horizontal, 12).frame(height: 26)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(.top, topInset + 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -518,20 +921,481 @@ struct PictureClickLayer: View {
     }
 }
 
+#if os(iOS)
+private struct TouchPlayerGestureLayer: View {
+    @ObservedObject var controller: PlayerController
+    @ObservedObject var ui: PlayerChrome
+    var allowVerticalDrag: Bool = true
+    var onSwipeDownDismiss: (() -> Void)? = nil
+    var onMinimizeDrag: ((CGFloat) -> Void)? = nil
+    var onMinimizeEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    var dismissHint: String = ""
+    @Binding var dismissOffset: CGFloat
+    let onSingleTap: () -> Void
+
+    @State private var hudText: String?
+    @State private var hudIcon: String?
+    @State private var longPressActive = false
+    @State private var sideSeekDir = 0
+    @State private var sideSeekSeconds = 0
+
+    var body: some View {
+        ZStack {
+            TouchPlayerGestureBridge(
+                controller: controller,
+                ui: ui,
+                allowVerticalDrag: allowVerticalDrag,
+                onSwipeDownDismiss: onSwipeDownDismiss,
+                onMinimizeDrag: onMinimizeDrag,
+                onMinimizeEnd: onMinimizeEnd,
+                dismissHint: dismissHint,
+                onSingleTap: onSingleTap,
+                onDismissOffsetChange: { dismissOffset = $0 },
+                onHudChange: { icon, text in
+                    hudIcon = icon
+                    hudText = text
+                },
+                onSideSeekChange: { dir, secs in
+                    withAnimation(Motion.snappy) {
+                        sideSeekDir = dir
+                        sideSeekSeconds = secs
+                    }
+                },
+                onLongPressChange: { active in
+                    withAnimation(Motion.snappy) { longPressActive = active }
+                }
+            )
+
+            if sideSeekDir != 0 {
+                HStack {
+                    if sideSeekDir < 0 {
+                        sideSeekPill(forward: false, seconds: sideSeekSeconds)
+                            .transition(.scale(scale: 0.86).combined(with: .opacity))
+                        Spacer()
+                    } else {
+                        Spacer()
+                        sideSeekPill(forward: true, seconds: sideSeekSeconds)
+                            .transition(.scale(scale: 0.86).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 42)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+
+            if longPressActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "forward.fill").font(.system(size: 12, weight: .bold))
+                    Text(L("2.0× 快进中")).font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.black.opacity(0.68), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+                .padding(.top, 52)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .allowsHitTesting(false)
+            } else if let text = hudText, let icon = hudIcon {
+                VStack(spacing: 6) {
+                    Image(systemName: icon).font(.system(size: 22, weight: .semibold))
+                    Text(text).font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.15)))
+                .allowsHitTesting(false)
+            }
+        }
+        .onDisappear {
+            Platform.endSystemVolumeGesture()
+            dismissOffset = 0
+        }
+    }
+
+    private func sideSeekPill(forward: Bool, seconds: Int) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: forward ? "goforward" : "gobackward")
+                .font(.system(size: 22, weight: .bold))
+            Text(Lf(forward ? "+%@ 秒" : "-%@ 秒", "\(seconds)"))
+                .contentTransition(.numericText())
+                .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.16)))
+    }
+}
+
+/// Low-latency UIKit gesture recognizer layer replacing SwiftUI's ~380ms SpatialTapGesture double-tap delay.
+private struct TouchPlayerGestureBridge: UIViewRepresentable {
+    let controller: PlayerController
+    let ui: PlayerChrome
+    let allowVerticalDrag: Bool
+    let onSwipeDownDismiss: (() -> Void)?
+    let onMinimizeDrag: ((CGFloat) -> Void)?
+    let onMinimizeEnd: ((CGFloat, CGFloat) -> Void)?
+    let dismissHint: String
+    let onSingleTap: () -> Void
+    let onDismissOffsetChange: (CGFloat) -> Void
+    let onHudChange: (String?, String?) -> Void
+    let onSideSeekChange: (Int, Int) -> Void
+    let onLongPressChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = false
+
+        let c = context.coordinator
+
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.handleTap(_:)))
+        tap.numberOfTapsRequired = 1
+        tap.cancelsTouchesInView = false
+        c.tapGR = tap
+        view.addGestureRecognizer(tap)
+
+        let longPress = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.35
+        longPress.allowableMovement = 44
+        longPress.cancelsTouchesInView = false
+        c.longPressGR = longPress
+        view.addGestureRecognizer(longPress)
+
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        pan.delegate = c
+        c.panGR = pan
+        view.addGestureRecognizer(pan)
+
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private enum DragAxis { case none, horizontal, verticalLeft, verticalRight, swipeDownDismiss }
+
+        var parent: TouchPlayerGestureBridge
+        weak var tapGR: UITapGestureRecognizer?
+        weak var longPressGR: UILongPressGestureRecognizer?
+        weak var panGR: UIPanGestureRecognizer?
+
+        private var pendingSingleTap: DispatchWorkItem?
+        private var lastTapDate: Date = .distantPast
+        private var lastTapPoint: CGPoint = .zero
+        private var suppressTapUntil: Date = .distantPast
+        private var seekBurstDir = 0
+        private var seekBurstAccum = 0
+        private var seekBurstExpiry: Date = .distantPast
+        private var seekBurstResetItem: DispatchWorkItem?
+
+        private var longPressActive = false
+
+        private var dragAxis: DragAxis = .none
+        private var dragStartPoint: CGPoint = .zero
+        private var dragStartTime: Double = 0
+        private var dragSeekTarget: Double?
+        private var dragStartValue: CGFloat = 0
+
+        init(parent: TouchPlayerGestureBridge) {
+            self.parent = parent
+        }
+
+        func teardown() {
+            pendingSingleTap?.cancel()
+            pendingSingleTap = nil
+            resetSeekBurst(notify: false)
+            endLongPress()
+            Platform.endSystemVolumeGesture()
+        }
+
+        private func resetSeekBurst(notify: Bool = true) {
+            seekBurstResetItem?.cancel()
+            seekBurstResetItem = nil
+            let had = seekBurstDir != 0
+            seekBurstDir = 0
+            seekBurstAccum = 0
+            seekBurstExpiry = .distantPast
+            if notify && had {
+                parent.onSideSeekChange(0, 0)
+            }
+        }
+
+        private func scheduleSeekBurstReset() {
+            seekBurstResetItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                self?.resetSeekBurst(notify: true)
+            }
+            seekBurstResetItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: item)
+        }
+
+        @objc func handleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended, let view = gr.view else { return }
+            let now = Date()
+            guard now > suppressTapUntil, !longPressActive else { return }
+
+            let pt = gr.location(in: view)
+            let w = max(view.bounds.width, 1)
+            // Balanced touch zones: outer 22% left/right for ±10s skip, generous 56% center for play/pause.
+            let zoneDir = pt.x < w * 0.22 ? -1 : (pt.x > w * 0.78 ? 1 : 0)
+
+            // Consecutive single taps in the active seek side continue accumulating (±20s, ±30s, ...).
+            if zoneDir != 0 && zoneDir == seekBurstDir && now < seekBurstExpiry {
+                pendingSingleTap?.cancel()
+                pendingSingleTap = nil
+                lastTapDate = .distantPast
+                seekBurstAccum += 10
+                seekBurstExpiry = now.addingTimeInterval(0.65)
+                parent.controller.seek(by: Double(zoneDir * 10), showFlash: false)
+                Haptics.impact(.light)
+                parent.onSideSeekChange(zoneDir, seekBurstAccum)
+                scheduleSeekBurstReset()
+                parent.ui.activity()
+                return
+            }
+
+            if zoneDir == 0 && seekBurstDir != 0 {
+                resetSeekBurst()
+            }
+
+            let dt = now.timeIntervalSince(lastTapDate)
+            let dist = hypot(pt.x - lastTapPoint.x, pt.y - lastTapPoint.y)
+
+            if pendingSingleTap != nil && dt < 0.21 && dist < 56 {
+                pendingSingleTap?.cancel()
+                pendingSingleTap = nil
+                lastTapDate = .distantPast
+                if zoneDir != 0 {
+                    seekBurstDir = zoneDir
+                    seekBurstAccum = 10
+                    seekBurstExpiry = now.addingTimeInterval(0.65)
+                    parent.controller.seek(by: Double(zoneDir * 10), showFlash: false)
+                    Haptics.impact(.light)
+                    parent.onSideSeekChange(zoneDir, seekBurstAccum)
+                    scheduleSeekBurstReset()
+                } else {
+                    resetSeekBurst()
+                    parent.controller.togglePlay()
+                    Haptics.impact(.soft)
+                }
+                parent.ui.activity()
+            } else {
+                pendingSingleTap?.cancel()
+                lastTapDate = now
+                lastTapPoint = pt
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.pendingSingleTap = nil
+                    guard Date() > self.suppressTapUntil, !self.longPressActive else { return }
+                    self.parent.onSingleTap()
+                }
+                pendingSingleTap = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.19, execute: item)
+            }
+        }
+
+        @objc func handleLongPress(_ gr: UILongPressGestureRecognizer) {
+            switch gr.state {
+            case .began:
+                pendingSingleTap?.cancel()
+                pendingSingleTap = nil
+                guard !longPressActive else { return }
+                parent.controller.setTransientFastForward(true)
+                longPressActive = true
+                suppressTapUntil = Date().addingTimeInterval(0.35)
+                Haptics.impact(.light)
+                parent.onLongPressChange(true)
+            case .ended, .cancelled, .failed:
+                endLongPress()
+            default:
+                break
+            }
+        }
+
+        private func endLongPress() {
+            guard longPressActive else { return }
+            parent.controller.setTransientFastForward(false)
+            longPressActive = false
+            suppressTapUntil = Date().addingTimeInterval(0.25)
+            Haptics.impact(.soft)
+            parent.onLongPressChange(false)
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === panGR, let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else {
+                return true
+            }
+            if longPressActive { return false }
+            if !parent.allowVerticalDrag && parent.onSwipeDownDismiss == nil {
+                let vel = pan.velocity(in: view)
+                return abs(vel.x) > abs(vel.y) * 1.15
+            }
+            return true
+        }
+
+        @objc func handlePan(_ gr: UIPanGestureRecognizer) {
+            guard let view = gr.view else { return }
+            let w = max(view.bounds.width, 1)
+            let h = max(view.bounds.height, 1)
+
+            switch gr.state {
+            case .began:
+                pendingSingleTap?.cancel()
+                pendingSingleTap = nil
+                dragStartPoint = gr.location(in: view)
+                dragAxis = .none
+            case .changed:
+                guard !longPressActive else { return }
+                let refView = view.window ?? view
+                let tr = gr.translation(in: refView)
+                let dx = tr.x
+                let dy = tr.y
+                if dragAxis == .none {
+                    guard hypot(dx, dy) >= 10 else { return }
+                    if abs(dx) > abs(dy) * 1.2 {
+                        dragAxis = .horizontal
+                        dragStartTime = parent.controller.clock.time
+                    } else if abs(dy) > abs(dx) * 1.2 {
+                        let isDismissZone = (parent.onSwipeDownDismiss != nil || parent.onMinimizeDrag != nil)
+                            && dy > 0
+                            && (dragStartPoint.y < h * 0.26 || (dragStartPoint.x >= w * 0.30 && dragStartPoint.x <= w * 0.70))
+                        if isDismissZone {
+                            dragAxis = .swipeDownDismiss
+                        } else if parent.allowVerticalDrag {
+                            let hasDismiss = (parent.onSwipeDownDismiss != nil || parent.onMinimizeDrag != nil)
+                            let leftLimit: CGFloat = hasDismiss ? 0.30 : 0.50
+                            let rightLimit: CGFloat = hasDismiss ? 0.70 : 0.50
+                            if dragStartPoint.x < w * leftLimit {
+                                dragAxis = .verticalLeft
+                                dragStartValue = Platform.screenBrightness()
+                            } else if dragStartPoint.x > w * rightLimit || !hasDismiss {
+                                dragAxis = .verticalRight
+                                Platform.beginSystemVolumeGesture()
+                                dragStartValue = Platform.isSystemVolumeAvailable
+                                    ? CGFloat(Platform.systemVolume())
+                                    : CGFloat(parent.controller.player.volume)
+                            } else {
+                                return
+                            }
+                        } else {
+                            return
+                        }
+                    } else {
+                        return
+                    }
+                    if let lp = longPressGR, lp.state == .possible {
+                        lp.isEnabled = false
+                        lp.isEnabled = true
+                    }
+                    suppressTapUntil = Date().addingTimeInterval(0.35)
+                }
+
+                switch dragAxis {
+                case .horizontal:
+                    let dur = max(parent.controller.clock.duration, 0)
+                    guard dur > 0 else { return }
+                    let span = min(max(dur * 0.25, 90), 240)
+                    let target = min(max(dragStartTime + Double(dx / w) * span, 0), dur)
+                    let delta = Int((target - dragStartTime).rounded())
+                    dragSeekTarget = target
+                    let sign = delta >= 0 ? "+\(delta)s" : "\(delta)s"
+                    parent.onHudChange(delta >= 0 ? "goforward" : "gobackward", "\(formatTime(target)) / \(formatTime(dur)) · \(sign)")
+                case .verticalLeft:
+                    let val = min(max(dragStartValue - dy / max(h * 0.7, 180), 0.05), 1.0)
+                    Platform.setScreenBrightness(val)
+                    parent.onHudChange("sun.max.fill", "\(Int((val * 100).rounded()))%")
+                case .verticalRight:
+                    let val = Float(min(max(dragStartValue - dy / max(h * 0.7, 180), 0), 1))
+                    if Platform.setSystemVolume(val) {
+                        if parent.controller.player.isMuted || parent.controller.player.volume < 0.99 {
+                            parent.controller.setVolume(1.0, feedback: false)
+                        }
+                    } else {
+                        parent.controller.setVolume(val, feedback: false)
+                    }
+                    parent.onHudChange(val == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", "\(Int((val * 100).rounded()))%")
+                case .swipeDownDismiss:
+                    let pull = max(0, dy)
+                    if let onMinimizeDrag = parent.onMinimizeDrag {
+                        onMinimizeDrag(pull)
+                        parent.onHudChange(nil, nil)
+                    } else {
+                        parent.onDismissOffsetChange(pull)
+                        parent.onHudChange("chevron.down", parent.dismissHint)
+                    }
+                case .none:
+                    break
+                }
+            case .ended, .cancelled, .failed:
+                if dragAxis == .horizontal, let target = dragSeekTarget {
+                    parent.controller.seek(to: target)
+                    parent.ui.activity()
+                } else if dragAxis == .verticalRight {
+                    Platform.endSystemVolumeGesture()
+                } else if dragAxis == .swipeDownDismiss {
+                    let refView = view.window ?? view
+                    let tr = gr.translation(in: refView)
+                    let vy = gr.velocity(in: refView).y
+                    if let onMinimizeEnd = parent.onMinimizeEnd {
+                        onMinimizeEnd(tr.y, vy)
+                    } else {
+                        let shouldDismiss = tr.y >= 64 || vy >= 550
+                        if shouldDismiss {
+                            parent.onSwipeDownDismiss?()
+                        } else {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                parent.onDismissOffsetChange(0)
+                            }
+                        }
+                    }
+                }
+                if dragAxis != .none {
+                    suppressTapUntil = Date().addingTimeInterval(0.25)
+                }
+                dragAxis = .none
+                dragSeekTarget = nil
+                parent.onHudChange(nil, nil)
+            default:
+                break
+            }
+        }
+    }
+}
+#endif
+
 struct ChromeIcon: View {
     let icon: String
     let help: String
     var active = false
+    var barCompact = false
     let action: () -> Void
     @State private var hover = false
     var body: some View {
+        let compactIOS = Platform.isIOS && barCompact
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: compactIOS ? 15 : (Platform.isIOS ? 16 : 15), weight: .semibold))
                 .foregroundStyle(active ? Theme.pink : .white)
-                .frame(width: 32, height: 32)
+                .frame(width: compactIOS ? 30 : 32, height: compactIOS ? 30 : 32)
                 .background(.white.opacity(hover ? 0.16 : 0), in: Circle())
-                .contentShape(Circle())
+                .modifier(ChromeIconHitModifier(compactIOS: compactIOS))
         }
         .buttonStyle(.pressable)
         .onHover { hover = $0 }
@@ -539,64 +1403,159 @@ struct ChromeIcon: View {
     }
 }
 
+private struct ChromeIconHitModifier: ViewModifier {
+    let compactIOS: Bool
+    func body(content: Content) -> some View {
+        if compactIOS {
+            content
+                .frame(minWidth: 34, minHeight: 40)
+                .contentShape(Rectangle())
+        } else {
+            content.touchHitTarget(44)
+        }
+    }
+}
+
 struct ControlsBar: View {
     @ObservedObject var controller: PlayerController
-    @ObservedObject var clock: PlaybackClock
     @ObservedObject private var settings = AppSettings.shared
+    @State private var showEnhancements = false
+    #if os(iOS)
+    @ObservedObject private var pip = PiPManager.shared
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @Environment(\.openWindow) private var openWindow
+    @State private var showDanmakuPanel = false
+    @State private var showDanmakuSend = false
+    #endif
     let mode: PlayerMode
     let onAppFull: (() -> Void)?
     let onScreenFull: (() -> Void)?
     let accessory: AnyView?
     /// Solid bar under the picture (outside layout) rather than floating over it.
     let solid: Bool
+    let bottomInset: CGFloat
+    var visible: Bool = true
 
     init(controller: PlayerController, mode: PlayerMode, onAppFull: (() -> Void)?, onScreenFull: (() -> Void)?,
-         accessory: AnyView? = nil, solid: Bool = false) {
+         accessory: AnyView? = nil, solid: Bool = false, bottomInset: CGFloat = 0, visible: Bool = true) {
         self.controller = controller
-        clock = controller.clock
         self.mode = mode
         self.onAppFull = onAppFull
         self.onScreenFull = onScreenFull
         self.accessory = accessory
         self.solid = solid
+        self.bottomInset = bottomInset
+        self.visible = visible
     }
 
     var body: some View {
         VStack(spacing: 6) {
-            Scrubber(time: clock.time, duration: clock.duration, buffered: clock.buffered, style: .player,
-                     heat: controller.heat, heatMode: settings.heatMode, pictureGap: solid ? 4 : 0,
-                     preview: { controller.previewImage(at: $0) }, onHoverStart: { controller.loadShotsIfNeeded() }) { controller.seek(to: $0) }
-            HStack(spacing: 6) {
-                ChromeIcon(icon: clock.playing ? "pause.fill" : "play.fill", help: clock.playing ? L("暂停 空格") : L("播放 空格")) {
-                    controller.togglePlay()
-                }
-                .contentTransition(.symbolEffect(.replace))
-                // The time ticks every second; drawn in an overlay over a placeholder as wide as the duration, so the
-                // tick doesn't re-lay out the bar (whose ViewThatFits rebuilds every control row) and stall the danmaku.
-                let total = formatTime(clock.duration)
-                Text(verbatim: "\(total) / \(total)").hidden()
-                    .overlay(alignment: .leading) { Text(verbatim: "\(formatTime(clock.time)) / \(total)").foregroundStyle(.white) }
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .padding(.leading, 4)
+            ControlsScrubberSlot(controller: controller, visible: visible, solid: solid, heatMode: settings.heatMode)
+            HStack(spacing: Platform.isIOS ? 4 : 6) {
+                ControlsPlayPauseSlot(controller: controller, visible: visible)
+                    .layoutPriority(1)
+                ControlsTimeSlot(controller: controller, visible: visible)
+                    .layoutPriority(1)
+                    .padding(.leading, Platform.isIOS ? 2 : 4)
                 if let accessory { accessory.padding(.leading, 12) }
-                // Narrow players: the volume slider shrinks, then it and 统计信息 go, then the enhancement pill and
-                // the audio mark's label, then 弹幕设置 — so the fullscreen buttons are never cut off.
-                AdaptiveRow(levels: 5, height: 32) { rightControls(level: $0) }
-                    .padding(.leading, 8)
+                // Narrow players step down progressively and fold secondary tools into ··· on iPadOS.
+                AdaptiveRow(levels: Platform.isIOS ? 7 : 5, height: Platform.isIOS ? 42 : 32) { rightControls(level: $0) }
+                    .padding(.leading, Platform.isIOS ? 4 : 8)
             }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
-        .padding(.bottom, solid ? 8 : 10)
+        .padding(.bottom, solid ? 8 : (10 + bottomInset))
         .padding(.top, solid ? 4 : 28)
         // No background here even when solid: an opaque bar would turn the heat curve, which pokes
         // up over the picture, black. The outside layout paints black behind the whole player.
         .contentShape(Rectangle())
+        .floatingPanel(id: "bar-enhance-\(ObjectIdentifier(controller).hashValue)", isPresented: $showEnhancements, placement: .above(.trailing)) {
+            EnhancementPanel(controller: controller).environment(\.colorScheme, .dark)
+        }
+        #if os(iOS)
+        .floatingPanel(id: "bar-danmaku-settings-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuPanel, placement: .above(.trailing)) {
+            DanmakuPanel().environment(\.colorScheme, .dark)
+        }
+        .floatingPanel(id: "bar-danmaku-send-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuSend, placement: .above(.trailing)) {
+            DanmakuComposer(controller: controller) { showDanmakuSend = false }.environment(\.colorScheme, .dark)
+        }
+        #endif
     }
 
+    #if os(iOS)
+    private func toggleExternalOutput() {
+        if extDisplay.hasDedicatedExternalCapability {
+            if extDisplay.externalOutputPausedByUser {
+                extDisplay.externalOutputPausedByUser = false
+                extDisplay.syncExternalSceneVisibility()
+                extDisplay.applySettingToAllPlayers()
+                if extDisplay.isDedicatedExternalActive {
+                    extDisplay.showCinemaRemote = true
+                }
+            } else if extDisplay.isDedicatedExternalActive {
+                extDisplay.showCinemaRemote = true
+            } else {
+                extDisplay.externalOutputPausedByUser = false
+                extDisplay.syncExternalSceneVisibility()
+                extDisplay.applySettingToAllPlayers()
+            }
+        } else {
+            openWindow(id: "external-player")
+        }
+    }
+    #endif
+
     private func rightControls(level: Int) -> some View {
+        #if os(iOS)
+        HStack(spacing: 4) {
+            if level < 2 { EnhancementButton(controller: controller, open: $showEnhancements, active: visible).padding(.trailing, 2) }
+            if level < 3 { AudioBadge(controller: controller, compact: level >= 1) }
+            if level < 6 { QualityPicker(controller: controller) }
+            if level < 4 { SpeedPicker(controller: controller).padding(.trailing, 2) }
+            if level < 6 {
+                ChromeIcon(icon: settings.danmakuOn ? "text.bubble.fill" : "text.bubble", help: L("弹幕 D"), active: settings.danmakuOn, barCompact: true) {
+                    settings.danmakuOn.toggle()
+                }
+            }
+            if level < 1 { DanmakuSettingsButton() }
+            if level < 2 { DanmakuSendButton(controller: controller) }
+            if level < 1 {
+                ChromeIcon(icon: "chart.xyaxis.line", help: L("统计信息 I"), active: settings.showStats, barCompact: true) { settings.showStats.toggle() }
+            }
+            if level < 3 {
+                ChromeIcon(icon: "tv.and.mediabox", help: L("外接屏独立窗口"), active: extDisplay.isDedicatedExternalActive, barCompact: true) {
+                    toggleExternalOutput()
+                }
+            }
+            if level < 4 {
+                AirPlayRouteButton()
+                    .frame(width: 34, height: 40)
+            }
+            if level < 3 && pip.isPossible {
+                ChromeIcon(icon: pip.isActive ? "pip.exit" : "pip.enter", help: L("画中画"), active: pip.isActive, barCompact: true) {
+                    PiPManager.shared.toggle()
+                }
+            }
+            if level >= 1 {
+                PlayerOverflowButton(
+                    controller: controller,
+                    level: level,
+                    showEnhancements: $showEnhancements,
+                    showDanmakuPanel: $showDanmakuPanel,
+                    showDanmakuSend: $showDanmakuSend,
+                    onExternalToggle: { toggleExternalOutput() }
+                )
+            }
+            if let fs = onAppFull ?? onScreenFull {
+                ChromeIcon(icon: mode != .normal ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           help: mode != .normal ? L("退出全屏") : L("全屏"), active: mode != .normal, barCompact: true, action: fs)
+            }
+        }
+        .fixedSize()
+        #else
         HStack(spacing: 6) {
-            if level < 3 { EnhancementButton(controller: controller).padding(.trailing, 2) }
+            if level < 3 { EnhancementButton(controller: controller, open: $showEnhancements, active: visible).padding(.trailing, 2) }
             AudioBadge(controller: controller, compact: level >= 3)
             QualityPicker(controller: controller)
             SpeedPicker(controller: controller).padding(.trailing, 4)
@@ -619,8 +1578,99 @@ struct ControlsBar: View {
             }
         }
         .fixedSize()
+        #endif
     }
 }
+
+#if os(iOS)
+private struct PlayerOverflowButton: View {
+    @ObservedObject var controller: PlayerController
+    let level: Int
+    @Binding var showEnhancements: Bool
+    @Binding var showDanmakuPanel: Bool
+    @Binding var showDanmakuSend: Bool
+    let onExternalToggle: () -> Void
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var pip = PiPManager.shared
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @State private var open = false
+
+    var body: some View {
+        ChromeIcon(icon: "ellipsis", help: L("更多"), active: open, barCompact: true) {
+            withAnimation(Motion.pop) { open.toggle() }
+        }
+        .floatingPanel(id: "more-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.trailing)) {
+            MenuSurface(width: 248) {
+                if level >= 4 {
+                    MenuHeader(text: L("播放速度"))
+                    HStack(spacing: 4) {
+                        ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                            let selected = abs(Double(controller.rate) - r) < 0.01
+                            Button {
+                                controller.rate = Float(r)
+                                open = false
+                            } label: {
+                                Text(String(format: "%gx", r))
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .medium, design: .monospaced))
+                                    .foregroundStyle(selected ? .white : Theme.text2)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 28)
+                                    .background(selected ? Theme.pink : Theme.text.opacity(0.08),
+                                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            }
+                            .buttonStyle(.pressable)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+                    MenuDivider()
+                }
+                MenuRow(title: L("画质与音效增强"), icon: "sparkles",
+                        selected: !controller.enhancementBadges().isEmpty) {
+                    open = false
+                    showEnhancements = true
+                }
+                MenuRow(title: L("弹幕设置与屏蔽"), icon: "slider.horizontal.3") {
+                    open = false
+                    showDanmakuPanel = true
+                }
+                MenuRow(title: L("发弹幕"), icon: "square.and.pencil") {
+                    open = false
+                    showDanmakuSend = true
+                }
+                MenuRow(title: L("统计信息"), icon: "chart.xyaxis.line", selected: settings.showStats) {
+                    settings.showStats.toggle()
+                    open = false
+                }
+                MenuRow(title: L("外接屏独立窗口"), icon: "tv.and.mediabox", selected: extDisplay.isDedicatedExternalActive) {
+                    open = false
+                    onExternalToggle()
+                }
+                if pip.isPossible {
+                    MenuRow(title: L("画中画"), icon: pip.isActive ? "pip.exit" : "pip.enter", selected: pip.isActive) {
+                        open = false
+                        PiPManager.shared.toggle()
+                    }
+                }
+                if level >= 4 {
+                    MenuDivider()
+                    HStack(spacing: 10) {
+                        AirPlayRouteButton()
+                            .frame(width: 34, height: 34)
+                        Text("AirPlay")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 36)
+                }
+            }
+            .environment(\.colorScheme, .dark)
+        }
+    }
+}
+#endif
 
 /// Hi-Res 无损 / 杜比全景声 mark, shown when the video has such a track; click to switch it on or off.
 private struct AudioBadge: View {
@@ -675,9 +1725,11 @@ struct QualityPicker: View {
     @State private var open = false
     var body: some View {
         Button { withAnimation(Motion.pop) { open.toggle() } } label: {
-            PickerPill(title: controller.video.map { shortQuality($0.id) } ?? L("画质"), accent: true)
+            PickerPill(title: (controller.video?.id ?? controller.clipQuality).map { shortQuality($0) } ?? L("画质"), accent: true)
         }
         .buttonStyle(.pressable)
+        // A single-file clip comes in one quality only.
+        .disabled(controller.info == nil && controller.clipQuality != nil)
         .help(L("清晰度"))
         .floatingPanel(id: "quality-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center)) {
             MenuSurface(width: 230) {
@@ -725,20 +1777,38 @@ struct SpeedPicker: View {
 struct InfoStrip: View {
     @ObservedObject var controller: PlayerController
     var plain = false
-    /// Widths of the three forms, fullest first (rounded up to 24 pt), for a bar that keeps room for the strip.
+    var active = true
+    /// Widths of the five forms, fullest first (rounded up to 24 pt), for a bar that keeps room for the strip.
     var onWidths: (([CGFloat]) -> Void)? = nil
-    @State private var widths: [CGFloat] = [0, 0, 0]
+    @State private var widths: [CGFloat] = [0, 0, 0, 0, 0]
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        if active {
+            InfoStripLive(controller: controller, plain: plain, widths: $widths, onWidths: onWidths)
+        } else {
+            Color.clear.frame(width: 1, height: 26)
+        }
+    }
+}
+
+private struct InfoStripLive: View {
+    @ObservedObject var controller: PlayerController
+    let plain: Bool
+    @Binding var widths: [CGFloat]
+    let onWidths: (([CGFloat]) -> Void)?
+
+    var body: some View {
+        ActiveTimeline(active: controller.isPlaying, interval: 1) {
             if !controller.infoChips().isEmpty {
                 // Show as much as fits: drop detail level by level rather than truncating with "…".
                 ViewThatFits(in: .horizontal) {
                     row(controller.infoChips(compact: 0))
                     row(controller.infoChips(compact: 1))
                     row(controller.infoChips(compact: 2))
+                    row(controller.infoChips(compact: 3))
+                    row(controller.infoChips(compact: 4))
+                    row(Array(controller.infoChips(compact: 4).prefix(1)))
                 }
-                .background { if onWidths != nil { probe } }
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .lineLimit(1)
                 .padding(.horizontal, plain ? 0 : 12).frame(height: 26)
@@ -746,14 +1816,19 @@ struct InfoStrip: View {
                 .overlay(Capsule().strokeBorder(.white.opacity(plain ? 0 : 0.08)))
             }
         }
+        .background { if onWidths != nil && !controller.infoChips().isEmpty { probe } }
     }
 
-    /// Every form laid out unseen, to report its width (in a background: it can't change any layout).
+    /// Every form laid out unseen when track/CDN metadata changes, to report its width (in a background: it can't change any layout).
     private var probe: some View {
         ZStack {
-            ForEach(0..<3, id: \.self) { i in
+            ForEach(0..<5, id: \.self) { i in
                 row(controller.infoChips(compact: i))
-                    .onGeometryChange(for: CGFloat.self) { ($0.size.width / 24).rounded(.up) * 24 } action: { w in
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .lineLimit(1)
+                    .onGeometryChange(for: CGFloat.self) {
+                        ($0.size.width / 24).rounded(.up) * 24 + (plain ? 0 : 24)
+                    } action: { w in
                         guard widths[i] != w else { return }
                         widths[i] = w
                         onWidths?(widths)
@@ -779,13 +1854,38 @@ struct InfoStrip: View {
 /// and a panel to switch each one.
 struct EnhancementButton: View {
     @ObservedObject var controller: PlayerController
-    @ObservedObject private var settings = AppSettings.shared
-    @State private var open = false
+    @Binding var open: Bool
+    var active = true
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        Group {
+            if active {
+                EnhancementButtonLive(controller: controller, open: $open)
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "sparkles").font(.system(size: 11, weight: .bold))
+                    Text(L("增强")).font(.system(size: 12.5, weight: .bold))
+                }
+                .foregroundStyle(.white.opacity(0.75))
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(.white.opacity(0.14), in: Capsule())
+                .opacity(0)
+            }
+        }
+    }
+}
+
+private struct EnhancementButtonLive: View {
+    @ObservedObject var controller: PlayerController
+    @Binding var open: Bool
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        let needsPoll = controller.isPlaying && (settings.superResolution || settings.audioLoudness || settings.audioVoice)
+        ActiveTimeline(active: needsPoll, interval: 1) {
             let badges = controller.enhancementBadges()
-            Button { withAnimation(Motion.pop) { open.toggle() } } label: {
+            Button { withAnimation(Motion.popover) { open.toggle() } } label: {
                 HStack(spacing: 7) {
                     if badges.isEmpty {
                         Image(systemName: "sparkles").font(.system(size: 11, weight: .bold))
@@ -809,25 +1909,135 @@ struct EnhancementButton: View {
             .buttonStyle(.pressable)
             .help(badges.isEmpty ? L("画质与音效增强") : badges.map(\.help).joined(separator: "\n"))
         }
-        .floatingPanel(id: "enhance-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center)) {
-            EnhancementPanel(controller: controller).environment(\.colorScheme, .dark)
+    }
+}
+
+private struct ControlsScrubberSlot: View {
+    let controller: PlayerController
+    let visible: Bool
+    let solid: Bool
+    let heatMode: HeatMode
+
+    private var slotHeight: CGFloat {
+        let hitHeight: CGFloat = Platform.isIOS ? 36 : 14
+        let heatHeight: CGFloat = 22
+        return hitHeight + (heatMode == .always ? heatHeight + 4 : 0)
+    }
+
+    var body: some View {
+        if visible {
+            LiveControlsScrubber(controller: controller, clock: controller.clock, solid: solid, heatMode: heatMode)
+        } else {
+            Color.clear.frame(height: slotHeight)
         }
     }
 }
 
-private struct EnhancementPanel: View {
+private struct LiveControlsScrubber: View {
     @ObservedObject var controller: PlayerController
+    @ObservedObject var clock: PlaybackClock
+    let solid: Bool
+    let heatMode: HeatMode
+
+    var body: some View {
+        Scrubber(time: clock.time, duration: clock.duration, buffered: clock.buffered, style: .player,
+                 heat: controller.heat, heatMode: heatMode, pictureGap: solid ? 4 : 0,
+                 preview: { controller.previewImage(at: $0) }, onHoverStart: { controller.loadShotsIfNeeded() },
+                 limit: controller.preview?.clip.length) { controller.seek(to: $0) }
+    }
+}
+
+private struct ControlsPlayPauseSlot: View {
+    let controller: PlayerController
+    let visible: Bool
+
+    var body: some View {
+        if visible {
+            LiveControlsPlayPause(controller: controller)
+        } else {
+            ChromeIcon(icon: "play.fill", help: "", barCompact: true) {}
+                .opacity(0)
+        }
+    }
+}
+
+private struct LiveControlsPlayPause: View {
+    @ObservedObject var controller: PlayerController
+
+    var body: some View {
+        ChromeIcon(icon: controller.isPlaying ? "pause.fill" : "play.fill", help: controller.isPlaying ? L("暂停 空格") : L("播放 空格"), barCompact: true) {
+            controller.togglePlay()
+        }
+        .contentTransition(.symbolEffect(.replace))
+    }
+}
+
+private struct ControlsTimeSlot: View {
+    let controller: PlayerController
+    let visible: Bool
+
+    var body: some View {
+        let total = formatTime(controller.clock.duration)
+        Text(verbatim: "\(total) / \(total)")
+            .hidden()
+            .overlay(alignment: .leading) {
+                if visible {
+                    LiveControlsTime(clock: controller.clock)
+                }
+            }
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct LiveControlsTime: View {
+    @ObservedObject var clock: PlaybackClock
+
+    var body: some View {
+        let total = formatTime(clock.duration)
+        Text(verbatim: "\(formatTime(clock.time)) / \(total)")
+            .foregroundStyle(.white)
+    }
+}
+
+struct EnhancementPanel: View {
+    @ObservedObject var controller: PlayerController
+    var showStatsRow = false
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let badges = Dictionary(uniqueKeysWithValues: controller.enhancementBadges().map { ($0.icon, $0) })
+            let allOn = settings.superResolution && settings.audioLoudness && settings.audioVoice && settings.danmakuAvoidPeople
             MenuSurface(width: 320) {
-                MenuHeader(text: L("画质与音效增强"))
+                HStack {
+                    MenuHeader(text: L("画质与音效增强"))
+                    Spacer(minLength: 8)
+                    Button {
+                        let target = !allOn
+                        settings.superResolution = target
+                        settings.audioLoudness = target
+                        settings.audioVoice = target
+                        settings.danmakuAvoidPeople = target
+                    } label: {
+                        Text(allOn ? L("全部关闭") : L("全部开启"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(allOn ? Theme.text3 : Theme.pink)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background((allOn ? Theme.text.opacity(0.08) : Theme.pink.opacity(0.14)), in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .padding(.trailing, 8)
+                }
                 row("sparkles", L("画质增强（超分辨率）"), badges["sparkles"], $settings.superResolution)
                 row("speaker.wave.2.fill", L("响度均衡"), badges["speaker.wave.2.fill"], $settings.audioLoudness)
                 row("person.wave.2.fill", L("人声增强"), badges["person.wave.2.fill"], $settings.audioVoice)
                 row("person.fill.viewfinder", L("防挡人物"), badges["person.fill.viewfinder"], $settings.danmakuAvoidPeople)
+                if showStatsRow {
+                    MenuDivider()
+                    row("chart.xyaxis.line", L("统计信息浮层"), nil, $settings.showStats)
+                }
             }
         }
     }
@@ -862,13 +2072,15 @@ struct Scrubber: View {
     /// Gap between the top of the scrubber and the picture's bottom edge (outside layout's bar padding).
     var pictureGap: CGFloat = 0
     /// Hover thumbnail for a time (YouTube-style storyboard); called when hovering starts too.
-    var preview: ((Double) -> NSImage?)? = nil
+    var preview: ((Double) -> PlatformImage?)? = nil
     var onHoverStart: (() -> Void)? = nil
+    /// 试看: seconds that can be played; the track after it is drawn shut.
+    var limit: Double? = nil
     let onSeek: (Double) -> Void
     @State private var hoverX: CGFloat?
     @State private var dragX: CGFloat?
 
-    private let hitHeight: CGFloat = 14
+    private let hitHeight: CGFloat = Platform.isIOS ? 36 : 14
     private let heatHeight: CGFloat = 22
     /// "Always" keeps room for the curve so it never covers the picture.
     private var reservesHeat: Bool { style == .player && heatMode == .always }
@@ -885,7 +2097,7 @@ struct Scrubber: View {
             let trackH: CGFloat = active ? (style == .player ? 6 : 5) : 4
             let base: Color = style == .bar ? Theme.line : .white.opacity(0.25)
             let fill: Color = style == .bar ? (active ? Theme.pink : Theme.text) : Theme.pink
-            let showHeat = style == .player && !heat.isEmpty && (heatMode == .always || (heatMode == .hover && active))
+            let showHeat = style == .player && !heat.isEmpty && (heatMode == .always || (heatMode == .hover && (active || Platform.isIOS)))
             // Hover: the curve stands on the picture's bottom edge, so no black strip shows between them.
             // Always: it lives in the reserved black space above the track.
             let heatBottom = reservesHeat ? midY - 5 : -pictureGap
@@ -904,7 +2116,15 @@ struct Scrubber: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }
-                Capsule().fill(base).frame(width: w, height: trackH).position(x: w / 2, y: midY)
+                if let limit {
+                    // The part after the 试看 is dimmer, with a mark where the clip ends.
+                    let open = w * frac(limit)
+                    Capsule().fill(base.opacity(0.4)).frame(width: w, height: trackH).position(x: w / 2, y: midY)
+                    Capsule().fill(base).frame(width: open, height: trackH).position(x: open / 2, y: midY)
+                    Rectangle().fill(.white.opacity(0.8)).frame(width: 2, height: trackH + 6).position(x: open, y: midY)
+                } else {
+                    Capsule().fill(base).frame(width: w, height: trackH).position(x: w / 2, y: midY)
+                }
                 Capsule().fill(style == .bar ? Theme.text.opacity(0.25) : .white.opacity(0.4))
                     .frame(width: w * loaded, height: trackH).position(x: w * loaded / 2, y: midY)
                 Capsule().fill(fill).frame(width: w * played, height: trackH).position(x: w * played / 2, y: midY)
@@ -918,7 +2138,7 @@ struct Scrubber: View {
                     let width: CGFloat = thumb == nil ? 60 : 176
                     VStack(spacing: 4) {
                         if let thumb {
-                            Image(nsImage: thumb).resizable().aspectRatio(16 / 9, contentMode: .fill)
+                            Image(platformImage: thumb).resizable().aspectRatio(16 / 9, contentMode: .fill)
                                 .frame(width: 176, height: 99)
                                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
@@ -946,7 +2166,10 @@ struct Scrubber: View {
                 } else { hoverX = nil }
             }
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { dragX = $0.location.x }
+                .onChanged {
+                    if dragX == nil { onHoverStart?() }
+                    dragX = $0.location.x
+                }
                 .onEnded { v in
                     onSeek(Double(min(max(v.location.x / w, 0), 1)) * duration)
                     dragX = nil
@@ -993,7 +2216,7 @@ struct StatsPanel: View {
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        ActiveTimeline(active: controller.isPlaying, interval: 1) {
             let s = controller.stats()
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -1024,11 +2247,14 @@ struct StatsPanel: View {
             .font(.system(size: 11, weight: .medium, design: .monospaced))
             .foregroundStyle(.white)
             .padding(14)
+            #if os(iOS)
+            .frame(maxWidth: 340, alignment: .leading)
+            #else
             .frame(width: 360, alignment: .leading)
+            #endif
             .background(Color(hex: 0x0A0A0A, alpha: 0.8), in: RoundedRectangle(cornerRadius: 10))
             .environment(\.colorScheme, .dark)
         }
-
     }
 }
 
@@ -1185,8 +2411,9 @@ private struct FirstFit: Layout {
     let height: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let room = proposal.width ?? .infinity
-        return CGSize(width: widths.first { $0 <= room } ?? widths.last ?? 0, height: height)
+        let room = max(0, proposal.width ?? .infinity)
+        let chosen = widths.first { $0 <= room } ?? min(widths.last ?? 0, room)
+        return CGSize(width: chosen, height: height)
     }
 
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

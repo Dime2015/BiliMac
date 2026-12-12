@@ -1,5 +1,9 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 /// Light · Dark · System, next to the avatar. Same height and frosted capsule as the round buttons
 /// around it; the selected pill slides between icons and the window cross-fades to the new look.
@@ -67,6 +71,7 @@ struct AppearanceSwitch: View {
 @MainActor
 enum AppearanceTransition {
     static func crossfade(_ change: () -> Void) {
+        #if os(macOS)
         guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
               let content = window.contentView,
               let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
@@ -90,5 +95,22 @@ enum AppearanceTransition {
         } completionHandler: {
             cover.removeFromSuperview()
         }
+        #elseif os(iOS)
+        guard let window = Platform.activeWindow,
+              let snap = window.snapshotView(afterScreenUpdates: false) else {
+            change()
+            return
+        }
+        snap.frame = window.bounds
+        snap.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        snap.isUserInteractionEnabled = false
+        window.addSubview(snap)
+        change()
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            snap.alpha = 0
+        } completion: { _ in
+            snap.removeFromSuperview()
+        }
+        #endif
     }
 }

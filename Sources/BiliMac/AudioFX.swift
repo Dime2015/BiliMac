@@ -1,4 +1,9 @@
 import AVFoundation
+#if os(macOS)
+import CoreAudio
+#elseif os(iOS)
+import UIKit
+#endif
 import MediaToolbox
 import os
 
@@ -188,7 +193,10 @@ final class AudioFollower {
     private var observers: [NSKeyValueObservation] = []
     private var tokens: [NSObjectProtocol] = []
     private var timer: Timer?
+    private var timerInterval: TimeInterval = 0
     private var seeking = false
+    private var needsSyncAfterSeek = false
+    private var forceHardAfterWake = false
     /// Bumped by every restart, so a slower one still finishing can't start the audio again.
     private var restartGen = 0
     /// Current drift correction, as a fraction of the video's rate.
@@ -198,9 +206,15 @@ final class AudioFollower {
     private var settleUntil: CFTimeInterval = 0
     private var file: URL?
     private var wasPlaying = false
+    /// Drift restarts on a wireless output since the last resume or jump (see `sync`).
+    private var wirelessRestarts = 0
 
     init() {
         player.automaticallyWaitsToMinimizeStalling = false
+        player.allowsExternalPlayback = false
+        #if os(iOS)
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        #endif
     }
 
     /// Loads the audio and puts the tap on it. Throws if the track can't be read.
@@ -218,9 +232,27 @@ final class AudioFollower {
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain
         item.audioMix = fx.audioMix(for: track)
+        player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: item)
+        try await waitUntilReady(item: item)
         await player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         active = true
+    }
+
+    private func waitUntilReady(item: AVPlayerItem, timeout: Double = 5) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            try Task.checkCancellation()
+            guard player.currentItem === item else { throw CancellationError() }
+            if item.status == .failed || player.status == .failed {
+                throw item.error ?? player.error ?? APIError(description: "audio item failed")
+            }
+            if item.status == .readyToPlay && player.status == .readyToPlay {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        throw APIError(description: "audio item ready timeout")
     }
 
     /// Starts following `main` (call after its item is in place).
@@ -239,14 +271,83 @@ final class AudioFollower {
                 Task { @MainActor in self?.player.isMuted = m }
             },
         ]
-        tokens = [NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: main.currentItem,
-                                                         queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.sync(hard: true) }
-        }]
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        var obsTokens: [NSObjectProtocol] = [
+            NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: main.currentItem, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.sync(hard: true) }
+            }
+        ]
+        #if os(iOS)
+        let nc = NotificationCenter.default
+        obsTokens.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.active else { return }
+                self.forceHardAfterWake = true
+                if let m = self.main, m.timeControlStatus == .playing, m.rate != 0 {
+                    self.sync(hard: true)
+                }
+            }
+        })
+        obsTokens.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            guard let info = n.userInfo,
+                  let val = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: val) == .ended else { return }
+            Task { @MainActor in
+                guard let self, self.active else { return }
+                self.forceHardAfterWake = true
+                if let m = self.main, m.timeControlStatus == .playing, m.rate != 0 {
+                    self.sync(hard: true)
+                }
+            }
+        })
+        obsTokens.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.active else { return }
+                self.forceHardAfterWake = true
+                if let m = self.main, m.timeControlStatus == .playing, m.rate != 0 {
+                    self.sync(hard: true)
+                }
+            }
+        })
+        #endif
+        tokens = obsTokens
+        sync(hard: true)
+    }
+
+    /// Wakes `AudioFollower` immediately when the video starts or resumes playback.
+    func kickOnPlay() {
+        guard active else { return }
+        if seeking {
+            needsSyncAfterSeek = true
+            return
+        }
+        sync(hard: forceHardAfterWake)
+    }
+
+    /// Applies a playback rate change synchronously with the video player so transient 2× transitions stay lockstepped.
+    func setRateImmediate(_ rate: Float) {
+        guard active, rate > 0, rate != lastRate else { return }
+        lastRate = rate
+        trim = 0
+        settleUntil = CACurrentMediaTime() + 1.5
+        if !seeking, player.rate != 0 {
+            player.playImmediately(atRate: rate)
+        }
+    }
+
+    private func syncTimer(playing: Bool, settled: Bool) {
+        guard playing else {
+            timer?.invalidate()
+            timer = nil
+            timerInterval = 0
+            return
+        }
+        let want: TimeInterval = settled ? 0.5 : 0.25
+        guard timer == nil || abs(timerInterval - want) > 0.01 else { return }
+        timer?.invalidate()
+        timerInterval = want
+        timer = Timer.scheduledTimer(withTimeInterval: want, repeats: true) { [weak self] _ in
             onMainThread { self?.sync(hard: false) }
         }
-        sync(hard: true)
     }
 
     func stop() {
@@ -255,8 +356,11 @@ final class AudioFollower {
         tokens.removeAll()
         timer?.invalidate()
         timer = nil
+        timerInterval = 0
         restartGen += 1
         seeking = false
+        needsSyncAfterSeek = false
+        forceHardAfterWake = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         if let file { try? FileManager.default.removeItem(at: file) }
@@ -265,14 +369,33 @@ final class AudioFollower {
         active = false
     }
 
-    private func sync(hard: Bool) {
-        guard active, let main, !seeking else { return }
+    private func sync(hard explicitHard: Bool) {
+        guard active, let main else { return }
+        if seeking {
+            if explicitHard {
+                restartGen += 1
+                seeking = false
+                needsSyncAfterSeek = false
+            } else {
+                needsSyncAfterSeek = true
+                if main.timeControlStatus == .playing && main.rate != 0 {
+                    syncTimer(playing: true, settled: false)
+                }
+                return
+            }
+        }
+        let hard = explicitHard || forceHardAfterWake
         // A speed change makes the audio's time-pitch unit stall for a moment (~0.1 s at 2×): let the trim
         // below catch that up instead of restarting the audio, which left a gap on every change.
-        if main.rate != 0, main.rate != lastRate { lastRate = main.rate; settleUntil = CACurrentMediaTime() + 1.5 }
+        if main.rate != 0, main.rate != lastRate {
+            lastRate = main.rate
+            trim = 0
+            settleUntil = CACurrentMediaTime() + 1.5
+            if player.rate != 0 { player.rate = main.rate }
+        }
         // The video also reports "waiting" for a moment on a speed change while it keeps going: follow it.
         if main.rate != 0, player.rate != 0, main.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-           main.reasonForWaitingToPlay == .evaluatingBufferingRate {
+           (main.reasonForWaitingToPlay == .evaluatingBufferingRate || CACurrentMediaTime() < settleUntil) {
             if abs(player.rate - main.rate * (1 + trim)) > 0.001 { player.rate = main.rate * (1 + trim) }
             return
         }
@@ -282,35 +405,72 @@ final class AudioFollower {
         let target = main.currentTime()
         guard target.isValid else { return }
         if !playing {
+            syncTimer(playing: false, settled: true)
             if player.rate != 0 { player.pause() }
-            if hard || abs(player.currentTime().seconds - target.seconds) > 0.05 { seek(to: target, thenRate: nil) }
+            // Only seek while truly paused (rate == 0) or on an explicit hard jump;
+            // during brief `.waitingToPlayAtSpecifiedRate` startup transitions, seeking here
+            // set `seeking = true` right before `.playing` arrived and dropped the resume.
+            if explicitHard || (main.rate == 0 && abs(player.currentTime().seconds - target.seconds) > 0.05) {
+                seek(to: target, thenRate: nil)
+            }
             return
         }
+        forceHardAfterWake = false
+        #if os(iOS)
+        if hard || resumed || player.rate == 0 {
+            AudioSessionManager.shared.configureAndActivate(force: hard || resumed)
+        }
+        #endif
         let drift = player.currentTime().seconds - target.seconds
-        if resumed, !hard, player.rate == 0, abs(drift) < 0.06 {
+        let settled = (main.rate != 1) || (CACurrentMediaTime() >= settleUntil && abs(drift) < 0.02 && player.rate != 0)
+        syncTimer(playing: true, settled: settled)
+        // AirPlay / Bluetooth: a plain resume lands up to ~0.1 s off by a different amount each time (and ~0.5 s
+        // when the connection has to be set up again, e.g. after a FaceTime call took the speaker), and at 1× the
+        // rate trim below is clearly heard there as choppy sound for the seconds it runs. So on those outputs every
+        // resume starts in step at a host time (accurate on AirPlay), drift is fixed by restarting instead of
+        // trimming, and only twice in a row so a route that keeps landing off can't cut the sound over and over.
+        let wireless = AudioRoute.isWireless
+        if hard || resumed { wirelessRestarts = 0 }
+        if resumed, !hard, player.rate == 0, abs(drift) < 0.06, !wireless {
             // Paused where the video is (the pause seeks it there): just go along with it. No jump and no
             // gap; the trim takes up the few tens of ms either side. (A timed restart off 1× started up to
             // half a second late, by a different amount each time.)
             trim = 0
-            player.rate = main.rate
+            player.playImmediately(atRate: main.rate)
             settleUntil = CACurrentMediaTime() + 1.5
             return
         }
         // Off 1× the audio starts 0.1–0.35 s late by a different amount each time, so a restart can't
         // fix an offset there (it kept restarting for seconds): only a jump that big restarts it.
-        let limit = main.rate != 1 ? 0.8 : CACurrentMediaTime() < settleUntil ? 0.25 : 0.12
-        if hard || resumed || abs(drift) > limit {
+        let limit = main.rate != 1 ? 0.8
+            : wireless ? (wirelessRestarts < 2 ? 0.08 : 0.5)
+            : CACurrentMediaTime() < settleUntil ? 0.25 : 0.12
+        if hard || resumed || player.rate == 0 || abs(drift) > limit {
+            if wireless, !hard, !resumed { wirelessRestarts += 1 }
             trim = 0
             startInSync(with: main)
+        } else if wireless {
+            trim = 0
+            if player.rate != main.rate { player.rate = main.rate }
         } else {
-            // Ahead → run slower, behind → faster (pitch preserved), more for a bigger gap. Each rate change
-            // shifts the time-pitch unit by a few tens of ms, so the correction moves in steps: it starts
-            // past 40 ms and holds until back under 10 ms.
-            let a = abs(drift)
-            let step: Float = a > 0.15 ? 0.06 : a > 0.04 ? 0.03 : a < 0.01 ? 0 : abs(trim)
-            trim = (drift > 0 ? -1 : 1) * step
-            let want = main.rate * (1 + trim)
-            if abs(player.rate - want) > 0.001 { player.rate = want }
+            // Do not pull speed back and forth while the .timeDomain unit is settling right after a rate change.
+            if CACurrentMediaTime() < settleUntil {
+                trim = 0
+                if abs(player.rate - main.rate) > 0.001 { player.rate = main.rate }
+            } else if main.rate > 1.5 {
+                // Stepping player.rate mid-2× playback forces CoreMedia + .timeDomain to re-buffer (~40 ms main stall);
+                // keep rate steady at main.rate and rely on the 0.8 s limit above for true desync.
+                trim = 0
+                if abs(player.rate - main.rate) > 0.001 { player.rate = main.rate }
+            } else {
+                // Ahead → run slower, behind → faster (pitch preserved), more for a bigger gap. Each rate change
+                // shifts the time-pitch unit by a few tens of ms, so the correction moves in steps with a generous deadzone.
+                let a = abs(drift)
+                let step: Float = a > 0.16 ? 0.06 : a > 0.07 ? 0.03 : a < 0.015 ? 0 : abs(trim)
+                trim = (drift > 0 ? -1 : 1) * step
+                let want = main.rate * (1 + trim)
+                if abs(player.rate - want) > 0.001 { player.rate = want }
+            }
         }
     }
 
@@ -318,7 +478,10 @@ final class AudioFollower {
     /// (preroll), then start at the exact host time the video's timebase reaches that point.
     /// Lands within ~20 ms at 1×; off 1× it can still start late (see `sync`).
     private func startInSync(with main: AVPlayer, ahead: Double = 0.2) {
-        guard let item = main.currentItem else { return }
+        guard let item = main.currentItem,
+              main.rate > 0,
+              player.status == .readyToPlay,
+              player.currentItem?.status == .readyToPlay else { return }
         let rate = main.rate
         restartGen += 1
         let gen = restartGen
@@ -328,27 +491,59 @@ final class AudioFollower {
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
             Task { @MainActor in
                 guard let self, gen == self.restartGen else { return }
-                guard done else { self.seeking = false; return }
-                self.player.preroll(atRate: rate) { _ in
+                guard done, rate > 0,
+                      self.player.status == .readyToPlay,
+                      self.player.currentItem?.status == .readyToPlay else {
+                    self.finishSeeking(fallbackDirectStart: true)
+                    return
+                }
+                if self.player.rate != 0 { self.player.pause() }
+                guard self.player.rate == 0 else {
+                    self.finishSeeking(fallbackDirectStart: true)
+                    return
+                }
+                self.player.preroll(atRate: rate) { ok in
                     Task { @MainActor in
                         guard gen == self.restartGen else { return }
+                        guard ok else { self.finishSeeking(fallbackDirectStart: true); return }
                         let host = CMClockGetHostTimeClock()
-                        guard let tb = item.timebase, main.rate == rate, main.currentItem === item else { self.seeking = false; return }
+                        guard let tb = item.timebase, main.rate == rate, main.currentItem === item else { self.finishSeeking(fallbackDirectStart: true); return }
                         let at = CMSyncConvertTime(target, from: tb, to: host)
                         let margin = CMTimeSubtract(at, CMClockGetTime(host)).seconds
-                        guard margin > 0.01 else {
-                            // The video got there first: try again further ahead.
-                            self.startInSync(with: main, ahead: min(ahead * 2, 1.2))
+                        guard margin.isFinite, margin > 0.01 else {
+                            if ahead < 1.2 {
+                                // The video got there first: try again further ahead.
+                                self.startInSync(with: main, ahead: min(ahead * 2, 1.2))
+                            } else {
+                                self.finishSeeking(fallbackDirectStart: true)
+                            }
                             return
                         }
+                        guard margin < 10 else { self.finishSeeking(fallbackDirectStart: true); return }
                         self.player.setRate(rate, time: .invalid, atHostTime: at)
                         DispatchQueue.main.asyncAfter(deadline: .now() + margin + 0.3) { [weak self] in
                             guard let self, gen == self.restartGen else { return }
-                            self.seeking = false
+                            self.finishSeeking(fallbackDirectStart: true)
                         }
                     }
                 }
             }
+        }
+    }
+
+    private func finishSeeking(fallbackDirectStart: Bool = false) {
+        seeking = false
+        let shouldResync = needsSyncAfterSeek
+        needsSyncAfterSeek = false
+        guard active, let main else { return }
+        let mainPlaying = (main.timeControlStatus == .playing && main.rate != 0)
+        if fallbackDirectStart && mainPlaying && player.rate == 0 {
+            seek(to: main.currentTime(), thenRate: main.rate)
+            syncTimer(playing: true, settled: false)
+            return
+        }
+        if shouldResync || (mainPlaying && player.rate == 0) || (!mainPlaying && player.rate != 0) {
+            sync(hard: false)
         }
     }
 
@@ -359,8 +554,71 @@ final class AudioFollower {
             Task { @MainActor in
                 guard let self else { return }
                 self.seeking = false
-                if let rate { self.player.rate = rate }
+                if let rate {
+                    self.player.playImmediately(atRate: rate)
+                    self.syncTimer(playing: true, settled: false)
+                    if self.needsSyncAfterSeek {
+                        self.needsSyncAfterSeek = false
+                        self.sync(hard: false)
+                    }
+                } else {
+                    self.finishSeeking(fallbackDirectStart: false)
+                }
             }
         }
     }
+}
+
+/// What kind of device the system sound goes to (the players use the default output).
+enum AudioRoute {
+    #if os(macOS)
+    @MainActor private static var cached: (at: CFTimeInterval, value: Bool)?
+    #else
+    @MainActor private static var cachedIOSWireless: Bool?
+    @MainActor private static var routeObserver: NSObjectProtocol?
+    #endif
+
+    /// AirPlay (HomePod, Apple TV, AirPlay speakers) or Bluetooth: outputs with a long, variable start-up delay.
+    @MainActor static var isWireless: Bool {
+        #if os(macOS)
+        let now = CACurrentMediaTime()
+        if let c = cached, now - c.at < 1 { return c.value }
+        let v = defaultOutputTransport().map {
+            [kAudioDeviceTransportTypeAirPlay, kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains($0)
+        } ?? false
+        cached = (now, v)
+        return v
+        #else
+        if routeObserver == nil {
+            routeObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                onMainThread { cachedIOSWireless = nil }
+            }
+        }
+        if let v = cachedIOSWireless { return v }
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let v = outputs.contains { [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .airPlay].contains($0.portType) }
+        cachedIOSWireless = v
+        return v
+        #endif
+    }
+
+    #if os(macOS)
+    private static func defaultOutputTransport() -> UInt32? {
+        var device = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &device) == noErr,
+              device != 0 else { return nil }
+        var transport: UInt32 = 0
+        size = UInt32(MemoryLayout<UInt32>.size)
+        addr.mSelector = kAudioDevicePropertyTransportType
+        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &transport) == noErr else { return nil }
+        return transport
+    }
+    #endif
 }

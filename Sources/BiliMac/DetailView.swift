@@ -12,7 +12,17 @@ final class DetailModel: ObservableObject {
     @Published var tint = Theme.tint(hex: 0x1F3B5C, light: 0xDDE6F0)
     /// The uploader's space card, for the banner above their name.
     @Published var ownerSpace: SpaceInfo?
+    /// The episode this page plays when it is a 番剧 / 国创 … one (from the card, or found from the details), and its season.
+    @Published private(set) var episode: EpisodeRef?
+    @Published var season: SeasonDetail?
     let comments = CommentsModel()
+
+    /// The card with the episode found for it, for the bottom bar and playing on to the next episode.
+    private var playCard: VideoCard {
+        var c = card
+        c.episode = episode
+        return c
+    }
     private var started = false
     private var closed = false
     private let adopted: Bool
@@ -20,6 +30,7 @@ final class DetailModel: ObservableObject {
 
     init(card: VideoCard) {
         self.card = card
+        episode = card.episode
         let app = AppModel.shared
         actions = app.nowActions
         if let p = app.nowPlaying, app.nowCard?.bvid == card.bvid {
@@ -35,32 +46,42 @@ final class DetailModel: ObservableObject {
         guard !started else { return }
         started = true
         Task { if let t = await TintCache.shared.tint(for: card.cover) { tint = t } }
+        // The 选集 comes from the season, not the archive: it shows even when the details can't be had (a
+        // region-locked episode's archive answers -404 outside its region).
+        if let ref = episode { Task { self.season = await AppModel.shared.season(ref) } }
         do {
             let d: VideoDetail
             // A card that knows its part starts the video now, with the details loading alongside (they took ~0.3 s
             // before the play URL was even asked for).
             var early = false
             if !adopted, let cid = card.cid {
-                player.load(bvid: card.bvid, cid: cid, aid: card.aid)
+                player.load(bvid: card.bvid, cid: cid, aid: card.aid, episode: card.episode)
                 AppModel.shared.setNowPlaying(player, card: card, context: .video)   // stops what played before
                 early = true
             }
             if let nd = AppModel.shared.nowDetail, nd.bvid == card.bvid { d = nd } else { d = try await BiliAPI.shared.detail(bvid: card.bvid) }
+            if closed { return }
+            // An archive that is really an episode (opened from 历史 or a link): play it as one, with its 选集.
+            if episode == nil, let ep = d.episodeID, let s = await AppModel.shared.season(episode: ep),
+               let e = s.episodes.first(where: { $0.id == ep }) {
+                episode = EpisodeRef(id: e.id, season: s.id, seasonType: s.type)
+                season = s
+            }
             if closed { return }
             detail = d
             actions.detail = d
             AppModel.shared.noteWatched(d)
             Task { self.ownerSpace = try? await BiliAPI.shared.space(mid: d.ownerMid) }
             if card.cover == nil, let t = await TintCache.shared.tint(for: d.cover) { tint = t }
-            if adopted, player.phase != .idle {
+            if adopted, player.phase != .idle, player.episode == episode {
                 if case .failed = player.phase { player.retry() } else { player.play() }
-            } else if early, d.pages.isEmpty || d.pages.contains(where: { $0.cid == card.cid }) {
+            } else if early, player.episode == episode, d.pages.isEmpty || d.pages.contains(where: { $0.cid == card.cid }) {
                 player.adoptAid(d.aid)
             } else {
                 let cid = d.pages.first { $0.cid == card.cid }?.cid ?? d.cid
-                player.load(bvid: d.bvid, cid: cid, aid: d.aid)
+                player.load(bvid: d.bvid, cid: cid, aid: d.aid, episode: episode)
             }
-            AppModel.shared.setNowPlaying(player, card: card, context: .video)
+            AppModel.shared.setNowPlaying(player, card: playCard, context: .video)
             player.$cid.receive(on: RunLoop.main).sink { [weak self] cid in
                 self?.page = self?.detail?.pages.first { $0.cid == cid }
             }.store(in: &bag)
@@ -84,6 +105,12 @@ final class DetailModel: ObservableObject {
         player.load(bvid: d.bvid, cid: p.cid, aid: d.aid, resume: false)
     }
 
+    /// Another episode is another archive (its own comments and counts): it gets its own page, in place of this one.
+    func select(_ e: Episode) {
+        guard let s = season else { return }
+        AppModel.shared.openEpisode(s.card(e))
+    }
+
 }
 
 struct VideoScreen: View {
@@ -91,15 +118,130 @@ struct VideoScreen: View {
     @Environment(\.playerNamespace) private var playerNS
     @ObservedObject private var settings = AppSettings.shared
     @StateObject private var model: DetailModel
+    #if os(iOS)
+    @ObservedObject private var detailDrag = DetailDragCoordinator.shared
+    @ObservedObject private var hero = HeroTransitionCoordinator.shared
+    @State private var playerHeroAnchor = HeroAnchorRef()
+    @State private var selectedTab: DetailTab = .overview
+    @State private var pageHeight: CGFloat = 744
+    @State private var crossedDismissDetent = false
+    private enum DetailTab { case overview, comments, episodes }
+    #endif
 
     init(card: VideoCard) { _model = StateObject(wrappedValue: DetailModel(card: card)) }
 
     var body: some View {
+        #if os(iOS)
+        GeometryReader { g in
+            let wide = g.size.width >= 880
+            let dragActive = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
+            let p = detailDrag.progress(for: g.size.height)
+            Group {
+                if wide {
+                    let leftW = floor(g.size.width * 0.64)
+                    HStack(spacing: 0) {
+                        TintedPanel(tint: model.tint, height: 380) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    iPadDetailPlayer(rounded: true, containerHeight: g.size.height)
+                                        .frame(maxWidth: max(280, (g.size.height - 160) * 16 / 9))
+                                    detailMainBody(compact: false, includeHotCommentPreview: false, includeRelatedGrid: false)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 12)
+                                .padding(.bottom, 28)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .frame(width: leftW, height: g.size.height)
+
+                        Rectangle().fill(Theme.line.opacity(0.22)).frame(width: 1, height: g.size.height)
+
+                        VStack(spacing: 0) {
+                            detailTabBar(portrait: false)
+                            ScrollView {
+                                switch selectedTab {
+                                case .overview:
+                                    landscapeRelatedDrawer
+                                case .comments:
+                                    CommentsSection(model: model.comments)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(14)
+                                case .episodes:
+                                    episodesTabBody
+                                        .padding(14)
+                                }
+                            }
+                        }
+                        .frame(width: max(0, g.size.width - leftW - 1), height: g.size.height)
+                        .background(Theme.panel)
+                    }
+                    .frame(width: g.size.width, height: g.size.height)
+                } else {
+                    VStack(spacing: 0) {
+                        iPadDetailPlayer(rounded: false, containerHeight: g.size.height)
+                        TintedPanel(tint: model.tint, height: 240) {
+                            VStack(spacing: 0) {
+                                detailTabBar(portrait: true)
+                                ScrollView {
+                                    switch selectedTab {
+                                    case .overview:
+                                        detailMainBody(compact: true, includeHotCommentPreview: true, includeRelatedGrid: true)
+                                            .padding(.horizontal, 16)
+                                            .padding(.top, 14)
+                                            .padding(.bottom, 28)
+                                    case .comments:
+                                        CommentsSection(model: model.comments)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 12)
+                                    case .episodes:
+                                        episodesTabBody
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 14)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: g.size.width, height: g.size.height)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .clipShape(RoundedRectangle(cornerRadius: dragActive ? max(12, p * 28) : 0, style: .continuous))
+            .scaleEffect(detailDrag.isDismissing ? 0.72 : (1 - p * 0.14), anchor: .bottom)
+            .offset(y: detailDrag.dragOffset)
+            .opacity((hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1) * (detailDrag.isDismissing ? 0 : Double(1 - p * 0.15)))
+            .shadow(color: .black.opacity(dragActive ? 0.45 : 0), radius: 28, y: 12)
+            .allowsHitTesting(!detailDrag.isDismissing && !(hero.active?.bvid == model.card.bvid && hero.phase == .closing))
+            .onChange(of: g.size.height, initial: true) { _, h in
+                if h > 0 { pageHeight = h }
+            }
+        }
+        .onAppear {
+            if !detailDrag.isDismissing { detailDrag.reset() }
+            if model.player.phase == .ready {
+                HeroTransitionCoordinator.shared.notifyPlayerReady(bvid: model.card.bvid)
+            }
+        }
+        .onChange(of: model.player.phase) { _, p in
+            if p == .ready {
+                HeroTransitionCoordinator.shared.notifyPlayerReady(bvid: model.card.bvid)
+            }
+        }
+        .onChange(of: model.card.bvid) { _, _ in
+            selectedTab = .overview
+            if !detailDrag.isDismissing { detailDrag.reset() }
+        }
+        .task { await model.start() }
+        #else
         GeometryReader { g in
             let wide = g.size.width > 1100
+            let compact = g.size.width < 680
+            let sideWidth: CGFloat = 340
             // Not an HStack: it measured the page (player, info, comments) again whenever the side panel changed, and
             // the side panel whenever the page did.
-            SideBySide(panelWidth: 340, shown: wide ? 1 : 0) {
+            SideBySide(panelWidth: sideWidth, shown: wide ? 1 : 0) {
                 TintedPanel(tint: model.tint, height: 440) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
@@ -111,6 +253,7 @@ struct VideoScreen: View {
                                     PlayerSurface(controller: model.player, chrome: .full, mode: .normal,
                                                   onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
                                                   onDoubleClick: { app.playerDoubleClick() }, topLeading: AnyView(backBar),
+                                                  onMinimize: { app.leaveVideos() },
                                                   fitVideo: outside)
                                         .matchedPlayer(playerNS)
                                 }
@@ -127,18 +270,21 @@ struct VideoScreen: View {
                                 // One shadow for the whole player, not one per layer (the heat curve would cast its own).
                                 .compositingGroup()
                                 .shadow(color: Theme.shadow, radius: 24, y: 16)
-                            if let e = model.error {
-                                Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.text2)
-                            }
                             if let d = model.detail {
-                                VideoInfo(model: model, actions: model.actions, detail: d)
+                                VideoInfo(model: model, actions: model.actions, detail: d, compact: compact)
                                 if !wide { SidePanel(model: model, actions: model.actions).padding(.vertical, 10) }
                                 CommentsSection(model: model.comments)
-                            } else if model.error == nil {
+                            } else if model.error != nil, model.season != nil {
+                                // An episode whose details bilibili won't give here: its name, and the rest of the series.
+                                Text(model.card.title).font(.system(size: compact ? 21 : 26, weight: .black)).lineSpacing(3).textSelection(.enabled)
+                                if !wide { SidePanel(model: model, actions: model.actions).padding(.vertical, 10) }
+                            } else if let e = model.error {
+                                Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.text2)
+                            } else {
                                 ProgressView().frame(maxWidth: .infinity).padding(40)
                             }
                         }
-                        .padding(.horizontal, 28)
+                        .padding(.horizontal, compact ? 16 : 28)
                         .padding(.top, settings.railAutoHide ? 26 : 16)   // clear the traffic lights when the rail is hidden
                         .padding(.bottom, 32)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,22 +292,321 @@ struct VideoScreen: View {
                 }
                 if wide {
                     ScrollView { SidePanel(model: model, actions: model.actions).padding(16) }
-                        .frame(width: 340)
+                        .frame(width: sideWidth)
                         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
         }
         .task { await model.start() }
+        #endif
     }
+
+    #if os(iOS)
+    @Namespace private var detailTabNS
+
+    private var hasEpisodesTab: Bool {
+        model.season != nil || (model.detail?.pages.count ?? 0) > 1
+    }
+
+    @ViewBuilder private func iPadDetailPlayer(rounded: Bool, containerHeight: CGFloat) -> some View {
+        let radius: CGFloat = rounded ? 12 : 0
+        Group {
+            if app.immersive {
+                Color.black.aspectRatio(16 / 9, contentMode: .fit)
+            } else {
+                PlayerSurface(controller: model.player, chrome: .full, mode: .normal,
+                              onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
+                              onDoubleClick: { app.playerDoubleClick() }, topLeading: AnyView(backBar(containerHeight: containerHeight)),
+                              onMinimize: { commitMinimize(height: containerHeight) },
+                              onMinimizeDrag: { dy in
+                                  guard !detailDrag.isDismissing else { return }
+                                  detailDrag.isDragging = true
+                                  detailDrag.dragOffset = dy
+                                  if dy >= 96 && !crossedDismissDetent {
+                                      crossedDismissDetent = true
+                                      Haptics.impact(.light)
+                                  } else if dy < 80 && crossedDismissDetent {
+                                      crossedDismissDetent = false
+                                  }
+                              },
+                              onMinimizeEnd: { dy, vy in
+                                  crossedDismissDetent = false
+                                  handleMinimizeEnd(dy: dy, vy: vy, height: containerHeight)
+                              },
+                              fitVideo: false)
+                    .matchedPlayer(playerNS)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .background(
+            HeroAnchorView(ref: playerHeroAnchor) {
+                HeroTransitionCoordinator.shared.registerDestination(bvid: model.card.bvid, anchor: playerHeroAnchor, radius: radius)
+            }
+        )
+        .opacity((hero.active?.bvid == model.card.bvid && hero.hideDestinationPlayer) ? 0 : 1)
+        .onAppear {
+            HeroTransitionCoordinator.shared.registerDestination(bvid: model.card.bvid, anchor: playerHeroAnchor, radius: radius)
+        }
+        .onChange(of: rounded) { _, isRounded in
+            HeroTransitionCoordinator.shared.registerDestination(bvid: model.card.bvid, anchor: playerHeroAnchor, radius: isRounded ? 12 : 0)
+        }
+        .overlay {
+            if rounded {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.dyn(0xFFFFFF, 0x000000, darkAlpha: 0.1, lightAlpha: 0), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func handleMinimizeEnd(dy: CGFloat, vy: CGFloat, height: CGFloat) {
+        let shouldDismiss = dy >= 96 || vy >= 650
+        if shouldDismiss {
+            commitMinimize(height: height)
+        } else {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                detailDrag.dragOffset = 0
+                detailDrag.isDragging = false
+            }
+        }
+    }
+
+    private func commitMinimize(height: CGFloat) {
+        guard !detailDrag.isDismissing else { return }
+        HeroTransitionCoordinator.shared.cancel()
+        Haptics.impact(.soft)
+        detailDrag.isDragging = false
+        let targetH = max(height, pageHeight)
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
+            detailDrag.isDismissing = true
+            detailDrag.dragOffset = max(targetH * 0.56, 360)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(155))
+            app.leaveVideos()
+            try? await Task.sleep(for: .milliseconds(150))
+            if detailDrag.isDismissing {
+                detailDrag.reset()
+            }
+        }
+    }
+
+    private func detailTabBar(portrait: Bool) -> some View {
+        let commentCount = model.detail.map { max($0.stat.reply, model.comments.total) } ?? model.comments.total
+        let overviewLabel = portrait ? L("简介与推荐") : L("相关推荐")
+        let commentsLabel = commentCount > 0 ? Lf("评论 %@", formatCount(commentCount)) : L("评论")
+        let epCount = model.season?.episodes.count ?? model.detail?.pages.count ?? 0
+        let episodesLabel = epCount > 0 ? Lf("选集 %@", "\(epCount)") : L("选集")
+
+        return HStack(spacing: 4) {
+            detailTabButton(.overview, title: overviewLabel)
+            detailTabButton(.comments, title: commentsLabel)
+            if hasEpisodesTab {
+                detailTabButton(.episodes, title: episodesLabel)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(Color.clear)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.text.opacity(0.08)).frame(height: 1)
+        }
+    }
+
+    private func detailTabButton(_ tab: DetailTab, title: String) -> some View {
+        let on = selectedTab == tab
+        return Button {
+            Haptics.selection()
+            withAnimation(Motion.slide) { selectedTab = tab }
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: on ? .bold : .medium))
+                .foregroundStyle(on ? Theme.pink : Theme.text2)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if on {
+                        Capsule()
+                            .fill(Theme.pink)
+                            .frame(width: 28, height: 3)
+                            .matchedGeometryEffect(id: "detail-tab-indicator", in: detailTabNS)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+    }
+
+    @ViewBuilder
+    private func detailMainBody(compact: Bool, includeHotCommentPreview: Bool, includeRelatedGrid: Bool) -> some View {
+        let activeDetail = model.detail.map { base in model.actions.detail?.bvid == base.bvid ? model.actions.detail! : base }
+        if let d = activeDetail {
+            VStack(alignment: .leading, spacing: 16) {
+                iPadUPHeroBar(detail: d, actions: model.actions)
+                VideoInfo(model: model, actions: model.actions, detail: d, compact: compact, showCastPill: true)
+                if includeHotCommentPreview, let hot = model.comments.comments.first {
+                    Button { withAnimation(Motion.slide) { selectedTab = .comments } } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(L("热门评论")).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.text)
+                                Spacer()
+                                HStack(spacing: 3) {
+                                    Text(Lf("查看全部 %@ 条", "\(formatCount(max(d.stat.reply, model.comments.total)))"))
+                                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                                }
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Theme.pink)
+                            }
+                            HStack(alignment: .top, spacing: 10) {
+                                Avatar(url: hot.avatar, size: 28)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(hot.uname)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Theme.text2)
+                                        .lineLimit(1)
+                                    Text(hot.message)
+                                        .font(.system(size: 13.5))
+                                        .foregroundStyle(Theme.text)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                }
+                if includeRelatedGrid && !d.related.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(L("相关推荐")).font(.system(size: 17, weight: .bold))
+                            Spacer()
+                            Button { settings.detailAutoNext.toggle() } label: {
+                                Text(Lf("自动连播 %@", "\(settings.detailAutoNext ? L("开") : L("关"))"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(settings.detailAutoNext ? Theme.pink : Theme.text2)
+                                    .touchHitTarget(40)
+                            }
+                            .buttonStyle(.pressable)
+                        }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 2),
+                                  alignment: .leading, spacing: 18) {
+                            ForEach(d.related) { r in
+                                ShelfCard(card: r) { app.open(r) }
+                                    .contextMenu { CardMenu(card: r) }
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+        } else if model.error != nil, model.season != nil {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(model.card.title).font(.system(size: 20, weight: .black)).lineSpacing(3).textSelection(.enabled)
+                if includeRelatedGrid, let s = model.season {
+                    EpisodeList(season: s, current: model.episode?.id) { model.select($0) }
+                }
+            }
+        } else if let e = model.error {
+            Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.text2)
+        } else {
+            ProgressView().frame(maxWidth: .infinity).padding(40)
+        }
+    }
+
+    @ViewBuilder private var landscapeRelatedDrawer: some View {
+        let d = model.detail.map { base in model.actions.detail?.bvid == base.bvid ? model.actions.detail! : base }
+        if let d {
+            if d.related.isEmpty {
+                Text(L("暂无相关推荐"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text3)
+                    .frame(maxWidth: .infinity)
+                    .padding(32)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L("接下来播放")).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text2)
+                        Spacer()
+                        Button { settings.detailAutoNext.toggle() } label: {
+                            Text(Lf("自动连播 %@", "\(settings.detailAutoNext ? L("开") : L("关"))"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(settings.detailAutoNext ? Theme.pink : Theme.text2)
+                                .touchHitTarget(36)
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 2)
+
+                    ForEach(d.related) { r in
+                        iPadRelatedRow(card: r) { app.open(r) }
+                            .contextMenu { CardMenu(card: r) }
+                    }
+                }
+                .padding(14)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity).padding(36)
+        }
+    }
+
+    @ViewBuilder private var episodesTabBody: some View {
+        let d = model.detail.map { base in model.actions.detail?.bvid == base.bvid ? model.actions.detail! : base }
+        LazyVStack(alignment: .leading, spacing: 10) {
+            if let s = model.season {
+                EpisodeList(season: s, current: model.episode?.id) { model.select($0) }
+            }
+            if let d, d.pages.count > 1 {
+                HStack {
+                    Text(L("选集")).font(.system(size: 15, weight: .bold))
+                    Spacer()
+                    Text(verbatim: "\((model.page.flatMap { d.pages.firstIndex(of: $0) } ?? 0) + 1) / \(d.pages.count)")
+                        .font(.system(size: 12)).foregroundStyle(Theme.text2)
+                }
+                .padding(.horizontal, 4)
+                ForEach(d.pages) { p in
+                    Button { model.select(p) } label: {
+                        HStack(spacing: 10) {
+                            Text(verbatim: "P\(p.page)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.text3)
+                                .frame(width: 34, alignment: .leading)
+                            Text(p.part).lineLimit(1)
+                            Spacer()
+                            Text(formatDuration(p.duration)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text3)
+                        }
+                        .font(.system(size: 13.5, weight: p == model.page ? .bold : .regular))
+                        .foregroundStyle(p == model.page ? Theme.pink : Theme.text)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 48)
+                        .background(p == model.page ? Theme.raised : Theme.elevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                }
+            }
+        }
+    }
+    #endif
 
     /// Close + back + minimise + 分区, at the top-left of the player instead of a row of its own.
     /// ✕ and minimise leave every video page for the page they were opened from; back (only when the page
     /// before is a video) closes this one and returns to that video.
-    private var backBar: some View {
+    private func backBar(containerHeight: CGFloat) -> some View {
         HStack(spacing: 6) {
             ChromeIcon(icon: "xmark", help: L("关闭播放器")) {
+                #if os(iOS)
+                HeroTransitionCoordinator.shared.closeWithHero(bvid: model.card.bvid, returnRoute: app.returnRouteFromVideo) {
+                    app.leaveVideos(animated: false)
+                    model.close()
+                }
+                #else
                 app.leaveVideos()
                 model.close()
+                #endif
             }
             if app.backIsVideo {
                 ChromeIcon(icon: "chevron.left", help: L("回到上一个视频")) {
@@ -169,11 +614,21 @@ struct VideoScreen: View {
                     model.close()
                 }
             }
-            ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放")) { app.leaveVideos() }
+            ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放")) {
+                #if os(iOS)
+                commitMinimize(height: containerHeight)
+                #else
+                app.leaveVideos()
+                #endif
+            }
             if let p = model.detail?.partition, !p.isEmpty {
                 Text(p).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
         }
+    }
+
+    private var backBar: some View {
+        backBar(containerHeight: 0)
     }
 }
 
@@ -182,6 +637,12 @@ private struct VideoInfo: View {
     @ObservedObject var model: DetailModel
     @ObservedObject var actions: VideoActions
     let detail: VideoDetail
+    var compact = false
+    var showCastPill = false
+    #if os(iOS)
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @State private var castPressed = false
+    #endif
     @State private var expanded = false
     @State private var showFav = false
     @State private var showCoin = false
@@ -189,10 +650,10 @@ private struct VideoInfo: View {
 
     var body: some View {
         let d = actions.detail?.bvid == detail.bvid ? actions.detail! : detail
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Platform.isIOS ? 14 : 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(d.title).font(.system(size: 26, weight: .black)).lineSpacing(3).textSelection(.enabled)
-                HStack(spacing: 16) {
+                Text(d.title).font(.system(size: Platform.isIOS ? 20 : (compact ? 21 : 26), weight: .black)).lineSpacing(3).textSelection(.enabled)
+                FlowLayout(spacing: compact ? 10 : 16) {
                     Text(Lf("%@ 播放", "\(formatCount(d.stat.view))"))
                     Text(Lf("%@ 弹幕", "\(formatCount(d.stat.danmaku))"))
                     if let p = d.pubdate { Text(p.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())) }
@@ -201,40 +662,11 @@ private struct VideoInfo: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text2)
             }
-            HStack(spacing: 12) {
-                PillButton(title: actions.relation.like ? Lf("已赞 %@", "\(formatCount(d.stat.like))") : Lf("点赞 %@", "\(formatCount(d.stat.like))"),
-                           icon: actions.relation.like ? "hand.thumbsup.fill" : "hand.thumbsup",
-                           filled: actions.relation.like) { actions.toggleLike() }
-                Button {
-                    if app.account.loggedIn { showCoin = true } else { app.showLogin = true }
-                } label: {
-                    PillLabel(title: actions.relation.coin > 0 ? Lf("已投 %@ · %@", "\(actions.relation.coin)", "\(formatCount(d.stat.coin))") : Lf("投币 %@", "\(formatCount(d.stat.coin))"),
-                              icon: "bitcoinsign.circle", active: actions.relation.coin > 0)
-                }
-                .buttonStyle(.pressable)
-                .floatingPanel(id: "coin-detail", isPresented: $showCoin, placement: .below(.leading)) {
-                    CoinPopover(actions: actions) { showCoin = false }
-                }
-                PillButton(title: actions.relation.favorite ? Lf("已收藏 %@", "\(formatCount(d.stat.favorite))") : Lf("收藏 %@", "\(formatCount(d.stat.favorite))"),
-                           icon: actions.relation.favorite ? "star.fill" : "star") {
-                    if app.account.loggedIn { showFav = true } else { app.showLogin = true }
-                }
-                .floatingPanel(id: "fav-detail", isPresented: $showFav, placement: .below(.leading)) {
-                    FavPopover(actions: actions) { showFav = false }
-                }
-                RoundOutlineButton(icon: "arrow.down.to.line", label: L("下载")) { showDownload = true }
-                    .floatingPanel(id: "download-detail", isPresented: $showDownload, placement: .below(.leading)) {
-                        let page = model.page ?? d.pages.first { $0.cid == d.cid }
-                        let multi = d.pages.count > 1
-                        DownloadPanel(bvid: d.bvid, cid: page?.cid ?? d.cid,
-                                      title: multi ? "\(d.title) - P\(page?.page ?? 1) \(page?.part ?? "")" : d.title,
-                                      owner: d.ownerName, cover: d.cover,
-                                      duration: page?.duration ?? d.duration) { showDownload = false }
-                    }
-                RoundOutlineButton(icon: "text.badge.plus", label: L("稍后再看")) { actions.watchLater() }
-                RoundOutlineButton(icon: "link", label: L("复制链接（右键：在浏览器中打开）")) { app.copyLink(model.card) }
-                    .contextMenu { Button(L("在浏览器中打开")) { NSWorkspace.shared.open(model.card.url) } }
+            ScrollView(.horizontal, showsIndicators: false) {
+                actionBar(d: d)
+                    .padding(.vertical, 2)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             if !d.desc.isEmpty && d.desc != "-" {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(d.desc)
@@ -260,6 +692,73 @@ private struct VideoInfo: View {
                 }
                 .frame(maxWidth: 820, alignment: .leading)
             }
+        }
+    }
+
+    @ViewBuilder private func actionBar(d: VideoDetail) -> some View {
+        HStack(spacing: compact ? 8 : 12) {
+            PillButton(title: actions.relation.like ? Lf("已赞 %@", "\(formatCount(d.stat.like))") : Lf("点赞 %@", "\(formatCount(d.stat.like))"),
+                       icon: actions.relation.like ? "hand.thumbsup.fill" : "hand.thumbsup",
+                       filled: actions.relation.like) { actions.toggleLike() }
+            Button {
+                if app.account.loggedIn { showCoin = true } else { app.showLogin = true }
+            } label: {
+                PillLabel(title: actions.relation.coin > 0 ? Lf("已投 %@ · %@", "\(actions.relation.coin)", "\(formatCount(d.stat.coin))") : Lf("投币 %@", "\(formatCount(d.stat.coin))"),
+                          icon: "bitcoinsign.circle", active: actions.relation.coin > 0)
+            }
+            .buttonStyle(.pressable)
+            .floatingPanel(id: "coin-detail", isPresented: $showCoin, placement: .below(.leading)) {
+                CoinPopover(actions: actions) { showCoin = false }
+            }
+            PillButton(title: actions.relation.favorite ? Lf("已收藏 %@", "\(formatCount(d.stat.favorite))") : Lf("收藏 %@", "\(formatCount(d.stat.favorite))"),
+                       icon: actions.relation.favorite ? "star.fill" : "star") {
+                if app.account.loggedIn { showFav = true } else { app.showLogin = true }
+            }
+            .floatingPanel(id: "fav-detail", isPresented: $showFav, placement: .below(.leading)) {
+                FavPopover(actions: actions) { showFav = false }
+            }
+            // Episodes aren't offered for download (licensed content, and the download path is UGC only).
+            if model.episode == nil {
+                RoundOutlineButton(icon: "arrow.down.to.line", label: L("下载")) { showDownload = true }
+                    .floatingPanel(id: "download-detail", isPresented: $showDownload, placement: .below(.leading)) {
+                        let page = model.page ?? d.pages.first { $0.cid == d.cid }
+                        let multi = d.pages.count > 1
+                        DownloadPanel(bvid: d.bvid, cid: page?.cid ?? d.cid,
+                                      title: multi ? "\(d.title) - P\(page?.page ?? 1) \(page?.part ?? "")" : d.title,
+                                      owner: d.ownerName, cover: d.cover,
+                                      duration: page?.duration ?? d.duration) { showDownload = false }
+                    }
+            }
+            RoundOutlineButton(icon: "text.badge.plus", label: L("稍后再看")) { actions.watchLater() }
+            #if os(iOS)
+            if showCastPill {
+                if extDisplay.hasDedicatedExternalCapability {
+                    PillButton(
+                        title: extDisplay.isDedicatedExternalActive ? L("外接中") : L("投屏"),
+                        icon: "tv.and.mediabox",
+                        filled: extDisplay.isDedicatedExternalActive
+                    ) {
+                        extDisplay.externalOutputPausedByUser = false
+                        extDisplay.syncExternalSceneVisibility()
+                        extDisplay.applySettingToAllPlayers()
+                        if extDisplay.isDedicatedExternalActive {
+                            extDisplay.showCinemaRemote = true
+                        }
+                    }
+                } else {
+                    PillLabel(title: L("投屏"), icon: "tv.and.mediabox", active: extDisplay.isExternalPlaybackActive)
+                        .allowsHitTesting(false)
+                        .scaleEffect(castPressed ? 0.96 : 1)
+                        .animation(.easeOut(duration: 0.12), value: castPressed)
+                        .overlay {
+                            AirPlayFullAreaTrigger(prioritizesVideoDevices: true, isPressed: $castPressed)
+                        }
+                        .accessibilityLabel(L("投屏"))
+                }
+            }
+            #endif
+            RoundOutlineButton(icon: "link", label: L("复制链接（右键：在浏览器中打开）")) { app.copyLink(model.card) }
+                .contextMenu { Button(L("在浏览器中打开")) { Platform.openURL(model.card.url) } }
         }
     }
 }
@@ -304,11 +803,11 @@ private struct SidePanel: View {
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
-        if let base = model.detail {
-            let d = actions.detail?.bvid == base.bvid ? actions.detail! : base
-            // Lazy, with the 选集 and 相关推荐 rows as its own items: only rows on screen get built, so
-            // a video with 40 related cards (or hundreds of parts) doesn't build them all in one frame.
-            LazyVStack(alignment: .leading, spacing: 4) {
+        let d = model.detail.map { base in actions.detail?.bvid == base.bvid ? actions.detail! : base }
+        // Lazy, with the 选集 and 相关推荐 rows as its own items: only rows on screen get built, so
+        // a video with 40 related cards (or hundreds of parts) doesn't build them all in one frame.
+        LazyVStack(alignment: .leading, spacing: 4) {
+            if let d {
                 VStack(alignment: .leading, spacing: 10) {
                     // The uploader's own banner; their cover tint shows while it loads (or if they have none).
                     Color.clear.frame(height: 96)
@@ -357,8 +856,13 @@ private struct SidePanel: View {
                     Button(L("查看 UP 主主页")) { app.go(.space(d.ownerMid)) }
                 }
                 .padding(.bottom, 14)
+            }
 
+            if let s = model.season {
+                EpisodeList(season: s, current: model.episode?.id) { model.select($0) }
+            }
 
+            if let d {
                 if d.pages.count > 1 {
                     Group {
                         HStack {
@@ -379,7 +883,7 @@ private struct SidePanel: View {
                                 }
                                 .font(.system(size: 13))
                                 .foregroundStyle(p == model.page ? Theme.pink : Theme.text)
-                                .padding(.horizontal, 10).frame(height: 36)
+                                .padding(.horizontal, 10).frame(minHeight: Platform.isIOS ? 44 : 36)
                                 .background(p == model.page ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                                 .contentShape(Rectangle())
                             }
@@ -447,3 +951,117 @@ private struct SixteenNine: ViewModifier {
         if enabled { content.aspectRatio(16 / 9, contentMode: .fit) } else { content }
     }
 }
+
+#if os(iOS)
+/// Dedicated 56pt full-row creator card on iPadOS: unambiguous UP tap on the left, + 关注 button on the right.
+private struct iPadUPHeroBar: View {
+    let detail: VideoDetail
+    @ObservedObject var actions: VideoActions
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { app.go(.space(detail.ownerMid)) } label: {
+                HStack(spacing: 11) {
+                    Avatar(url: detail.ownerFace, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(detail.ownerName)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                            LiveBadge(uid: detail.ownerMid)
+                        }
+                        Text(Lf("%@ 粉丝 · %@ 投稿", "\(formatCount(detail.follower))", "\(formatCount(detail.archiveCount))"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.text3)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button { actions.toggleFollow() } label: {
+                Text(detail.following ? L("已关注") : L("+ 关注"))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(detail.following ? Theme.text : Theme.onPrimary)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(detail.following ? Theme.chip : Theme.primary, in: Capsule())
+                    .touchHitTarget(44)
+            }
+            .buttonStyle(.pressable)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Touch-friendly landscape drawer row: single-intent tap opens video, sibling ··· menu opens UP/actions.
+private struct iPadRelatedRow: View {
+    let card: VideoCard
+    let onOpen: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            Button(action: onOpen) {
+                HStack(alignment: .top, spacing: 10) {
+                    Color.clear
+                        .frame(width: 132, height: 74)
+                        .overlay(RemoteImage(url: thumbnail(card.cover, width: 320)))
+                        .overlay(alignment: .bottomTrailing) {
+                            DurationBadge(seconds: card.duration, radius: 5)
+                                .scaleEffect(0.92)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(card.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                            .lineSpacing(1.5)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 0) {
+                            if !card.owner.isEmpty {
+                                Text(card.owner).lineLimit(1)
+                            }
+                            if let views = card.views {
+                                Text((card.owner.isEmpty ? "" : " · ") + Lf("%@ 播放", "\(formatCount(views))"))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.meta)
+                    }
+                    .frame(height: 74, alignment: .topLeading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableCard)
+
+            Menu {
+                CardMenu(card: card)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(.leading, 4)
+    }
+}
+#endif

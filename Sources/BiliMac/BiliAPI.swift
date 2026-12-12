@@ -26,6 +26,48 @@ struct DashTrack: Hashable {
     }
 }
 
+/// A single MP4 bilibili gives instead of DASH tracks: the 试看 of a 充电专属 / paid video or a 大会员 episode
+/// (starting at 0:00), or now and then a whole old video.
+struct PreviewClip: Hashable {
+    let urls: [URL]
+    /// Seconds in the file.
+    let length: Double
+    /// Seconds in the whole video.
+    let fullDuration: Double
+    let quality: Int
+
+    init?(_ durl: JSON, fullDuration: Double, quality: Int) {
+        let urls = ([durl.str("url")] + ((durl["backup_url"] as? [String]) ?? [])).compactMap { $0.flatMap(URL.init(string:)) }
+        guard !urls.isEmpty else { return nil }
+        self.urls = urls
+        length = Double(durl.int("length") ?? 0) / 1000
+        self.fullDuration = max(fullDuration, length)
+        self.quality = quality
+    }
+}
+
+/// Why a video isn't played in full, and what the person can do about it (a button that opens the page in the browser).
+struct PlayNotice: Hashable {
+    let message: String
+    let action: String
+    let url: URL?
+}
+
+/// What a play URL request gives back when there are no DASH tracks to play.
+enum PlayBlock: Error, LocalizedError {
+    /// Play this file instead. With a notice it is a 试看 clip; without one it is the whole video.
+    case clip(PreviewClip, PlayNotice?)
+    /// Nothing can be played here.
+    case unavailable(PlayNotice)
+
+    var errorDescription: String? {
+        switch self {
+        case .clip(let c, let n): return n.map { Lf("只能试看 %@：%@", formatTime(c.length), $0.message) } ?? L("该视频没有 DASH 流")
+        case .unavailable(let n): return n.message
+        }
+    }
+}
+
 struct QualityOption: Hashable, Identifiable {
     let qn: Int
     let label: String
@@ -375,14 +417,17 @@ actor BiliAPI {
         let d = try await get("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all", p)
         let items: [VideoCard] = d.arr("items").compactMap { it in
             let m = it.obj("modules") ?? [:]
-            guard let a = m.obj("module_dynamic")?.obj("major")?.obj("archive"), let bvid = a.str("bvid") else { return nil }
+            guard let a = m.obj("module_dynamic")?.obj("major")?.obj("archive"), let bvid = a.str("bvid"), !bvid.isEmpty else { return nil }
             let au = m.obj("module_author") ?? [:]
+            let badgeText = a.obj("badge")?.str("text")
+            let badge: String? = badgeText == "充电专属" ? L("充电专属") : (badgeText == "付费" ? L("付费") : nil)
             return VideoCard(bvid: bvid, aid: a.int("aid"), title: a.str("title") ?? "", cover: imageURL(a.str("cover")),
                              owner: au.str("name") ?? "", ownerMid: au.int("mid"), ownerFace: imageURL(au.str("face")),
                              views: parseCountText(a.obj("stat")?.str("play")),
                              danmaku: parseCountText(a.obj("stat")?.str("danmaku")),
                              duration: parseDurationText(a.str("duration_text")),
-                             pubdate: au.int("pub_ts").map { Date(timeIntervalSince1970: TimeInterval($0)) })
+                             pubdate: au.int("pub_ts").map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                             badge: badge)
         }
         return (items, d.str("offset"), d.bool("has_more") ?? false)
     }
@@ -760,12 +805,39 @@ actor BiliAPI {
         ])
     }
 
-    func playInfo(bvid: String, cid: Int) async throws -> PlayInfo {
+    /// episode: a 番剧 / 国创 … episode, played through the PGC play URL.
+    /// Throws `PlayBlock` when there are no DASH tracks (a 试看 clip, or a reason it can't be played).
+    func playInfo(bvid: String, cid: Int, episode: Int? = nil) async throws -> PlayInfo {
+        if let episode { return try await pgcPlayInfo(episode: episode, cid: cid) }
         let d = try await signedGet("https://api.bilibili.com/x/player/wbi/playurl", [
             "bvid": bvid, "cid": "\(cid)", "qn": "127", "fnval": "4048", "fnver": "0", "fourk": "1",
             "web_location": "1315873", "voice_balance": "1",
         ])
-        guard let dash = d.obj("dash") else { throw APIError(description: L("该视频没有 DASH 流（可能是付费/番剧内容）")) }
+        guard let dash = d.obj("dash") else { throw await ugcBlock(bvid: bvid, cid: cid, d) }
+        return try Self.parsePlayInfo(d, dash: dash, lastPlayTime: d.int("last_play_time").map { Double($0) / 1000 },
+                                      lastPlayCid: d.int("last_play_cid"))
+    }
+
+    /// No DASH for a UGC video: 充电专属 or paid ones give a 试看 MP4 (the player info says which it is); a
+    /// video with neither flag is played whole from its MP4.
+    private func ugcBlock(bvid: String, cid: Int, _ d: JSON) async -> Error {
+        guard let durl = d.arr("durl").first,
+              let clip = PreviewClip(durl, fullDuration: Double(d.int("timelength") ?? 0) / 1000, quality: d.int("quality") ?? 0) else {
+            return APIError(description: L("该视频没有可以播放的视频流"))
+        }
+        let p = try? await signedGet("https://api.bilibili.com/x/player/wbi/v2", ["bvid": bvid, "cid": "\(cid)"])
+        let web = URL(string: "https://www.bilibili.com/video/\(bvid)")
+        if p?.bool("is_upower_exclusive") == true, p?.bool("is_upower_play") != true {
+            return PlayBlock.clip(clip, PlayNotice(message: L("充电专属视频：为 UP 主充电后可以看完整版"), action: L("去充电"), url: web))
+        }
+        if p?.bool("is_ugc_pay_preview") == true {
+            return PlayBlock.clip(clip, PlayNotice(message: L("付费视频：购买后可以看完整版"), action: L("去购买"), url: web))
+        }
+        return PlayBlock.clip(clip, nil)
+    }
+
+    /// DASH tracks and quality list of a play URL reply (UGC `data` or PGC `video_info`).
+    static func parsePlayInfo(_ d: JSON, dash: JSON, lastPlayTime: Double?, lastPlayCid: Int?) throws -> PlayInfo {
         let videos = dash.arr("video").compactMap(Self.track)
         let audios = dash.arr("audio").compactMap(Self.track)
         guard !videos.isEmpty else { throw APIError(description: L("没有可用的视频轨")) }
@@ -779,12 +851,11 @@ actor BiliAPI {
             options.append(QualityOption(qn: qn, label: qualityNames[qn] ?? "\(qn)", available: true))
         }
         options.sort { $0.qn > $1.qn }
-        let last = d.int("last_play_time").map { Double($0) / 1000 }
         return PlayInfo(videos: videos, audios: audios,
                         flac: dash.obj("flac")?.obj("audio").flatMap(Self.track),
                         dolby: dash.obj("dolby")?.arr("audio").compactMap(Self.track).first,
                         options: options,
-                        lastPlayTime: (last ?? 0) > 0 ? last : nil, lastPlayCid: d.int("last_play_cid"),
+                        lastPlayTime: (lastPlayTime ?? 0) > 0 ? lastPlayTime : nil, lastPlayCid: lastPlayCid,
                         duration: Double(dash.int("duration") ?? 0),
                         loudnessGainDB: d.obj("volume").flatMap { v in
                             guard let m = v.double("measured_i"), let t = v.double("target_i") else { return nil }
@@ -842,11 +913,19 @@ actor BiliAPI {
     }
 
     /// Reports playback progress so 历史记录 / 续播 stay in sync with the official apps.
-    func heartbeat(aid: Int?, bvid: String, cid: Int, played: Int, realPlayed: Int, start: Int, first: Bool) async {
+    func heartbeat(aid: Int?, bvid: String, cid: Int, episode: EpisodeRef? = nil, played: Int, realPlayed: Int, start: Int, first: Bool) async {
         var f = ["bvid": bvid, "cid": "\(cid)", "played_time": "\(played)", "real_played_time": "\(realPlayed)",
                  "realtime": "\(realPlayed)", "start_ts": "\(start)", "type": "3", "dt": "2",
                  "play_type": first ? "1" : "0", "spmid": "333.788.0.0"]
         if let aid { f["aid"] = "\(aid)" }
+        // Episodes count as 追番 progress (type 4), as the website reports them.
+        if let e = episode {
+            f["type"] = "4"
+            f["sub_type"] = "\(e.seasonType)"
+            f["sid"] = "\(e.season)"
+            f["epid"] = "\(e.id)"
+            f["spmid"] = "666.25.0.0"
+        }
         if let mid = CookieJar.shared["DedeUserID"] { f["mid"] = mid }
         do { try await post("https://api.bilibili.com/x/click-interface/web/heartbeat", f) } catch { log("heartbeat: \(error)") }
     }

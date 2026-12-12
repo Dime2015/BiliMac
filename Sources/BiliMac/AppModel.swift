@@ -1,11 +1,13 @@
-import AppKit
 import QuartzCore
 import Combine
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 enum Route: Hashable {
     case home, featured, dynamics, history, watchLater, favorites(Int?), search(String), video(VideoCard), space(Int),
-         collection(SpaceCollection), messages, live(Int), liveHome, settings, downloads
+         collection(SpaceCollection), messages, live(Int), liveHome, settings, downloads, myHub
     /// 分区: a tid_v2 (UGC) or a PGC season_type, see `Region`.
     case region(Int)
 
@@ -73,16 +75,20 @@ final class PagedList: ObservableObject {
         let gen = generation
         do {
             let first = state.isEmpty
-            let r = try await fetch(state)
+            // Not tied to the caller: lists load from a view's .task, which SwiftUI cancels whenever the view goes
+            // away or is rebuilt (often while the app starts), and the request would be thrown away with it.
+            let fetch = self.fetch, st = state
+            let r = try await Task { try await fetch(st) }.value
             guard gen == generation else { return }
             if first { loadedAt = Date() }
-            let seen = Set(items.map(\.bvid))
-            items += r.items.filter { !seen.contains($0.bvid) }
+            var seen = Set(items.map(\.bvid))
+            items += r.items.filter { seen.insert($0.bvid).inserted }
             state = r.state
             exhausted = !r.more
             error = nil
         } catch {
-            if gen == generation { self.error = error.localizedDescription }
+            // A cancelled load isn't a failure: leave the list empty and idle so the next .task loads it again.
+            if gen == generation, !isCancellation(error) { self.error = error.localizedDescription }
         }
         if gen == generation { loading = false }
     }
@@ -152,7 +158,9 @@ final class AppModel: ObservableObject {
         await BiliAPI.shared.ensureBuvid()
         await refreshAccount()
         if ProcessInfo.processInfo.environment["BILIMAC_NAVBENCH"] != nil { Task { await navBench() } }
+        #if os(macOS)
         if ProcessInfo.processInfo.environment["BILIMAC_PERFBENCH"] != nil { Task { await perfBench() } }
+        #endif
         if ProcessInfo.processInfo.environment["BILIMAC_HOMETAB"] == "popular" { homeTab = .popular }
         if let spec = Env.testDownload { Task { await DownloadCenter.testDownload(spec) } }
         if let r = Env.route {
@@ -166,6 +174,7 @@ final class AppModel: ObservableObject {
                 open(VideoCard(bvid: String(p[0]), cid: p.count > 1 ? Int(p[1]) : nil, title: "", cover: nil, owner: ""))
             }
             else if r.hasPrefix("region:"), let id = Int(r.dropFirst(7)) { go(.region(id)) }
+            else if r.hasPrefix("season:"), let id = Int(r.dropFirst(7)) { openSeason(id) }
             else if r.hasPrefix("space:"), let mid = Int(r.dropFirst(6)) { go(.space(mid)) }
             else if r.hasPrefix("live:"), let room = Int(r.dropFirst(5)) { go(.live(room)) }
             else if r == "live" { go(.liveHome) }
@@ -245,11 +254,11 @@ final class AppModel: ObservableObject {
     // MARK: Navigation
 
 
-    func go(_ r: Route) {
+    func go(_ r: Route, animated: Bool = true) {
         guard r != route else { return }
         backStack.append(route)
         forwardStack.removeAll()
-        move(to: r)
+        move(to: r, animated: animated)
     }
 
     func goBack() {
@@ -270,21 +279,39 @@ final class AppModel: ObservableObject {
         return false
     }
 
-    /// ✕ / minimise on a video page: past every video opened one from another, back to the page the first was
-    /// opened from. 前进 walks through them again.
-    func leaveVideos() {
-        forwardStack.append(route)
-        while case .video? = backStack.last { forwardStack.append(backStack.removeLast()) }
-        move(to: backStack.popLast() ?? .home)
+    /// The page that `leaveVideos()` will return to (for live peek during iPad swipe-down minimize).
+    var returnRouteFromVideo: Route {
+        for r in backStack.reversed() {
+            if case .video = r { continue }
+            return r
+        }
+        return .home
     }
 
-    private func move(to r: Route) {
+    /// ✕ / minimise on a video page: past every video opened one from another, back to the page the first was
+    /// opened from. 前进 walks through them again.
+    func leaveVideos(animated: Bool = true) {
+        forwardStack.append(route)
+        while case .video? = backStack.last { forwardStack.append(backStack.removeLast()) }
+        move(to: backStack.popLast() ?? .home, animated: animated)
+    }
+
+    private func move(to r: Route, animated: Bool = true) {
         // Leaving a page ends any text editing on it; otherwise the hidden search field
         // keeps the keyboard and swallows the player's arrow keys.
         FloatingCenter.shared.dismissAll()
-        if let w = NSApp.keyWindow, let t = w.firstResponder as? NSText, t.isEditable { w.makeFirstResponder(nil) }
+        Platform.endEditing()
+        #if os(iOS)
+        if animated { HeroTransitionCoordinator.shared.cancelIfRouteChanged(to: r) }
+        #endif
         layoutRoute = r
-        withAnimation(Motion.page) { route = r }
+        if animated {
+            withAnimation(Motion.page) { route = r }
+        } else {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) { route = r }
+        }
         if r == .home { refreshHomeIfStale() }
         // Keep a plain change after the animated one: it makes SwiftUI apply the animated update now.
         // Without it, a switch started from code (not a click) can wait until something else changes.
@@ -294,7 +321,66 @@ final class AppModel: ObservableObject {
         HangRecorder.context.withLock { $0 = "page " + String(String(describing: r).prefix(60)) }
     }
 
-    func open(_ card: VideoCard) { go(.video(card)) }
+    func open(_ card: VideoCard, animated: Bool = true) { go(.video(card), animated: animated) }
+
+    /// Shows a page in place of this one, with no stop in the back history (the next episode of a series).
+    private func replace(with r: Route) {
+        guard r != route else { return }
+        forwardStack.removeAll()
+        move(to: r)
+    }
+
+    // MARK: 番剧 / 国创 / 纪录片 … (PGC)
+
+    /// Seasons opened in the app, for the 选集 list and playing on to the next episode.
+    private var seasonCache: [Int: SeasonDetail] = [:]
+
+    func season(_ ref: EpisodeRef) async -> SeasonDetail? {
+        if let s = seasonCache[ref.season] { return s }
+        guard let s = try? await BiliAPI.shared.season(id: ref.season) else { return nil }
+        seasonCache[s.id] = s
+        return s
+    }
+
+    /// The season for an archive that turned out to be an episode (opened from 历史, a link …).
+    func season(episode: Int) async -> SeasonDetail? {
+        if let s = seasonCache.values.first(where: { $0.episodes.contains { $0.id == episode } }) { return s }
+        guard let s = try? await BiliAPI.shared.season(episode: episode) else { return nil }
+        seasonCache[s.id] = s
+        return s
+    }
+
+    /// Opens a season's video page at the episode the account left off at (or the first one).
+    /// replacing: switching seasons from the 选集 list, without a stop in the back history.
+    func openSeason(_ id: Int, replacing: Bool = false) {
+        Task {
+            do {
+                let s = try await BiliAPI.shared.season(id: id)
+                seasonCache[s.id] = s
+                guard let e = s.startEpisode else { return notify(L("这部作品还没有可以播放的剧集")) }
+                if replacing { replace(with: .video(s.card(e))) } else { open(s.card(e)) }
+            } catch {
+                notify(Lf("打开失败：%@", error.localizedDescription))
+            }
+        }
+    }
+
+    /// Another episode from the 选集 list: in place of the current one, so 返回 leaves the series.
+    func openEpisode(_ card: VideoCard) {
+        if case .video = route { replace(with: .video(card)) } else { open(card) }
+    }
+
+    /// The episode before / after what's playing, when it is an episode.
+    private func neighbourEpisode(next: Bool) -> VideoCard? {
+        guard let ref = nowCard?.episode, let s = seasonCache[ref.season],
+              let e = next ? s.episode(after: ref.id) : s.episode(before: ref.id) else { return nil }
+        return s.card(e)
+    }
+
+    /// Plays another episode: in its page if a video page is showing, otherwise in the bottom bar.
+    private func playEpisode(_ card: VideoCard) {
+        if case .video = route { replace(with: .video(card)) } else { playInBackground(card) }
+    }
 
     func openLive(_ roomId: Int) { go(.live(roomId)) }
 
@@ -334,12 +420,19 @@ final class AppModel: ObservableObject {
     }
 
     func setPlayerMode(_ m: PlayerMode) {
+        #if os(iOS)
+        let target: PlayerMode = m == .screenFull ? .appFull : m
+        guard target != playerMode else { return }
+        if target != .normal, nowPlaying != nil, !route.usesRail { expandNowPlaying() }
+        withAnimation(Motion.page) { playerMode = target }
+        #else
         guard m != playerMode else { return }
         if m != .normal, nowPlaying != nil, !route.usesRail { expandNowPlaying() }
         if m == .screenFull { modeBeforeScreen = playerMode == .screenFull ? .normal : playerMode }
         withAnimation(Motion.page) { playerMode = m }
         let w = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.canBecomeMain }
         if let w, w.styleMask.contains(.fullScreen) != (m == .screenFull) { w.toggleFullScreen(nil) }
+        #endif
     }
 
     /// 应用内全屏 (T): player fills the window, window stays a window.
@@ -377,7 +470,12 @@ final class AppModel: ObservableObject {
         nowPlaying = p
         nowCard = card
         nowContext = context
+        #if os(macOS)
         InputRouter.shared.player = p
+        #elseif os(iOS)
+        ExternalDisplayManager.shared.activeLive = nil
+        p.syncNowPlaying()
+        #endif
         p.onEnd = { [weak self] in self?.playbackEnded() }
         if changed { Task { await nowActions.load(bvid: card.bvid) } }
     }
@@ -388,14 +486,21 @@ final class AppModel: ObservableObject {
         if featured.owns(p) { p.pause() } else { p.stop() }
         nowPlaying = nil
         nowCard = nil
+        #if os(macOS)
         InputRouter.shared.player = nil
+        #elseif os(iOS)
+        if ExternalDisplayManager.shared.activeLive == nil { NowPlayingManager.shared.clear() }
+        #endif
     }
 
     private func playbackEnded() {
         switch nowContext {
         case .featured: if AppSettings.shared.featuredAutoNext { featured.next() }
         case .video:
-            if let p = nowPlaying, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i + 1 < d.pages.count {
+            // A series goes on to its next episode, as the official player does; the last one stops there.
+            if nowCard?.episode != nil {
+                if let next = neighbourEpisode(next: true) { playEpisode(next) }
+            } else if let p = nowPlaying, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i + 1 < d.pages.count {
                 playNext()
             } else if AppSettings.shared.detailAutoNext {
                 playNext()
@@ -407,6 +512,10 @@ final class AppModel: ObservableObject {
         switch nowContext {
         case .featured: featured.next()
         case .video:
+            if nowCard?.episode != nil {
+                if let next = neighbourEpisode(next: true) { playEpisode(next) }
+                return
+            }
             guard let p = nowPlaying, let d = nowDetail else { return }
             if let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i + 1 < d.pages.count {
                 p.load(bvid: d.bvid, cid: d.pages[i + 1].cid, aid: d.aid, resume: false)
@@ -421,7 +530,9 @@ final class AppModel: ObservableObject {
         case .featured: featured.previous()
         case .video:
             guard let p = nowPlaying else { return }
-            if p.clock.time < 5, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i > 0 {
+            if p.clock.time < 5, let prev = neighbourEpisode(next: false) {
+                playEpisode(prev)
+            } else if p.clock.time < 5, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i > 0 {
                 p.load(bvid: d.bvid, cid: d.pages[i - 1].cid, aid: d.aid, resume: false)
             } else {
                 p.seek(to: 0)
@@ -435,7 +546,7 @@ final class AppModel: ObservableObject {
             do {
                 let d = try await BiliAPI.shared.detail(bvid: card.bvid)
                 let p = PlayerController()
-                p.load(bvid: d.bvid, cid: card.cid ?? d.cid, aid: d.aid)
+                p.load(bvid: d.bvid, cid: card.cid ?? d.cid, aid: d.aid, episode: card.episode)
                 nowActions.detail = d
                 setNowPlaying(p, card: card, context: .video)
             } catch { notify(Lf("播放失败：%@", "\(error.localizedDescription)")) }
@@ -533,6 +644,9 @@ final class AppModel: ObservableObject {
                         let r = try await AppAPI.feed(token: token, idx: Int(s["idx"] ?? "0") ?? 0)
                         auth.lastError = nil
                         return (r.cards, ["src": "app", "idx": "\(r.next)"], true)
+                    } catch where isCancellation(error) {
+                        // Cancelled, not refused: don't fall back to the web feed or tell the person it failed.
+                        throw CancellationError()
                     } catch {
                         log("app feed: \(error)")
                         auth.lastError = error.localizedDescription
@@ -645,8 +759,7 @@ final class AppModel: ObservableObject {
     }
 
     func copyLink(_ card: VideoCard) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(card.url.absoluteString, forType: .string)
+        Platform.copyString(card.url.absoluteString)
         notify(L("已复制链接"))
     }
 }
@@ -681,6 +794,7 @@ final class VideoActions: ObservableObject {
                 try await BiliAPI.shared.like(bvid: d.bvid, on)
                 relation.like = on
                 detail?.stat.like += on ? 1 : -1
+                if on { Haptics.impact(.medium) }
             } catch { AppModel.shared.notify(Lf("点赞失败：%@", "\(error.localizedDescription)")) }
         }
     }
@@ -693,6 +807,7 @@ final class VideoActions: ObservableObject {
                 relation.coin += n
                 detail?.stat.coin += n
                 if !relation.like { relation.like = true; detail?.stat.like += 1 }
+                Haptics.success()
                 AppModel.shared.notify(Lf("投币成功 ×%@", "\(n)"))
             } catch { AppModel.shared.notify(Lf("投币失败：%@", "\(error.localizedDescription)")) }
         }
@@ -706,6 +821,7 @@ final class VideoActions: ObservableObject {
                 try await BiliAPI.shared.follow(mid: d.ownerMid, on)
                 detail?.following = on
                 detail?.follower += on ? 1 : -1
+                Haptics.impact(on ? .medium : .light)
                 AppModel.shared.notify(on ? L("已关注") : L("已取消关注"))
             } catch { AppModel.shared.notify(Lf("操作失败：%@", "\(error.localizedDescription)")) }
         }
@@ -736,6 +852,7 @@ final class VideoActions: ObservableObject {
                 let favNow = !now.isEmpty
                 if favNow != relation.favorite { detail?.stat.favorite += favNow ? 1 : -1 }
                 relation.favorite = favNow
+                if favNow { Haptics.success() }
                 AppModel.shared.notify(favNow ? L("已收藏") : L("已取消收藏"))
             } catch { AppModel.shared.notify(Lf("收藏失败：%@", "\(error.localizedDescription)")) }
         }
@@ -797,8 +914,8 @@ final class FeaturedModel: ObservableObject {
                 new.insert(VideoCard(bvid: d.bvid, cid: d.cid, aid: d.aid, title: d.title, cover: d.cover, owner: d.ownerName,
                                      views: d.stat.view, danmaku: d.stat.danmaku, duration: d.duration, pubdate: d.pubdate), at: 0)
             }
-            let seen = Set(items.map(\.bvid))
-            items += new.filter { !seen.contains($0.bvid) && $0.cid != nil }
+            var seen = Set(items.map(\.bvid))
+            items += new.filter { $0.cid != nil && seen.insert($0.bvid).inserted }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -874,6 +991,7 @@ final class FeaturedModel: ObservableObject {
 
 // MARK: - Keyboard / scroll routing
 
+#if os(macOS)
 @MainActor
 final class InputRouter {
     static let shared = InputRouter()
@@ -1016,3 +1134,4 @@ final class InputRouter {
         forward ? model.featured.next() : model.featured.previous()
     }
 }
+#endif

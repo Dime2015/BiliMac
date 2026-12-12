@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // MARK: - Models
@@ -130,6 +129,8 @@ struct LiveRoomCard: Identifiable, Hashable {
 
 struct MediaCard: Identifiable, Hashable {
     let id: Int
+    /// Opens in the app when known (search can return a media_id only).
+    let seasonId: Int?
     let title: String
     let cover: URL?
     let url: URL?
@@ -142,7 +143,7 @@ struct MediaCard: Identifiable, Hashable {
         let score = j.obj("media_score")?.double("score").flatMap { $0 > 0 ? $0 : nil }
         let year = j.int("pubtime").map { Calendar.current.component(.year, from: Date(timeIntervalSince1970: TimeInterval($0))) }
         let meta = [year.map(String.init), j.str("styles"), j.str("index_show")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return MediaCard(id: id, title: plainTitle(j.str("title") ?? ""), cover: imageURL(j.str("cover")),
+        return MediaCard(id: id, seasonId: j.int("season_id"), title: plainTitle(j.str("title") ?? ""), cover: imageURL(j.str("cover")),
                          url: j.str("url").flatMap(URL.init(string:)), kind: j.str("season_type_name") ?? "", score: score, meta: meta)
     }
 }
@@ -329,8 +330,19 @@ final class SearchPageModel: ObservableObject {
 struct SearchPage: View {
     @StateObject private var model: SearchPageModel
     private var app: AppModel { AppModel.shared }
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
 
     init(query: String) { _model = StateObject(wrappedValue: SearchPageModel(query: query)) }
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     var body: some View {
         MainPanel(tint: Theme.tint(hex: 0x2B3D4F, light: 0xDCE8F2)) {
@@ -339,10 +351,12 @@ struct SearchPage: View {
                     SearchTabs(model: model)
                     switch model.kind {
                     case .all, .video:
-                        HStack {
-                            SlidingChips(options: SearchOrder.allCases.map { ($0, $0.label) }, selection: $model.order, style: .white)
-                            Spacer(minLength: 12)
+                        HStack(spacing: 10) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SlidingChips(options: SearchOrder.allCases.map { ($0, $0.label) }, selection: $model.order, style: .white)
+                            }
                             Dropdown(options: SearchDuration.allCases.map { ($0, $0.label) }, selection: $model.duration)
+                                .fixedSize()
                         }
                         if model.kind == .all {
                             if let u = model.user { UserHero(user: u, following: model.userFollowing) { model.toggleFollow() } }
@@ -352,7 +366,7 @@ struct SearchPage: View {
                             }
                         }
                         ShelfGrid(list: app.list(for: model.videoKey), emptyText: L("没有找到相关视频"))
-                            .padding(.horizontal, -10)
+                            .padding(.horizontal, Platform.isIOS ? 0 : -10)
                             .id(model.videoKey)
                     case .live:
                         sortChips(.live)
@@ -373,7 +387,7 @@ struct SearchPage: View {
                         footer(model.kind, empty: model.media.isEmpty, text: L("没有找到相关内容"))
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
         }
@@ -508,6 +522,15 @@ private struct UserHero: View {
             }
             if !user.recent.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
+                    #if os(iOS)
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(user.recent) { c in
+                            ShelfCard(card: c)
+                                .frame(width: 240)
+                                .contextMenu { CardMenu(card: c) }
+                        }
+                    }
+                    #else
                     HStack(alignment: .top, spacing: 4) {
                         ForEach(user.recent) { c in
                             Button { app.open(c) } label: { ShelfCard(card: c).frame(width: 220) }
@@ -516,6 +539,7 @@ private struct UserHero: View {
                         }
                     }
                     .padding(.horizontal, -10)
+                    #endif
                 }
                 Button { app.go(.space(user.mid)) } label: {
                     HStack(spacing: 3) {
@@ -535,10 +559,21 @@ private struct UserHero: View {
 
 struct LiveGrid: View {
     let rooms: [LiveRoomCard]
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
     var body: some View {
+        #if os(iOS)
+        let cols = tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
+        let gap: CGFloat = cols >= 3 ? 18 : 16
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: cols), alignment: .leading, spacing: 20) {
+            ForEach(rooms) { LiveTile(room: $0) }
+        }
+        #else
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 14)], alignment: .leading, spacing: 18) {
             ForEach(rooms) { LiveTile(room: $0) }
         }
+        #endif
     }
 }
 
@@ -549,7 +584,7 @@ private struct LiveTile: View {
         Button { AppModel.shared.openLive(room.roomId) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay(RemoteImage(url: thumbnail(room.cover, width: 480)))
+                    .overlay(RemoteImage(url: thumbnail(room.cover, width: 560)))
                     .overlay(alignment: .topLeading) {
                         if room.live {
                             HStack(spacing: 4) {
@@ -566,14 +601,14 @@ private struct LiveTile: View {
                                 .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.55), in: Capsule()).padding(8)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(room.title).font(.system(size: 13.5, weight: .bold)).lineLimit(1).foregroundStyle(Theme.text)
+                    .clipShape(RoundedRectangle(cornerRadius: Platform.isIOS ? 14 : 8, style: .continuous))
+                Text(room.title).font(.system(size: Platform.isIOS ? 15 : 13.5, weight: .bold)).lineLimit(Platform.isIOS ? 2 : 1).foregroundStyle(Theme.text)
                 HStack(spacing: 0) {
                     OwnerLink(name: room.uname, mid: room.uid)
                     if !room.area.isEmpty { Text(" · " + room.area).font(.system(size: 12.5)).foregroundStyle(Theme.meta).lineLimit(1) }
                 }
             }
-            .padding(8)
+            .padding(Platform.isIOS ? 0 : 8)
             .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -621,7 +656,7 @@ private struct ArticleRow: View {
     let article: ArticleCard
     @State private var hover = false
     var body: some View {
-        Button { NSWorkspace.shared.open(URL(string: "https://www.bilibili.com/read/cv\(article.id)")!) } label: {
+        Button { Platform.openURL(URL(string: "https://www.bilibili.com/read/cv\(article.id)")!) } label: {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(article.title).font(.system(size: 15, weight: .bold)).lineLimit(2)
@@ -653,9 +688,12 @@ private struct ArticleRow: View {
 }
 
 private struct MediaTile: View {
+    @EnvironmentObject var app: AppModel
     let media: MediaCard
     var body: some View {
-        Button { if let u = media.url { NSWorkspace.shared.open(u) } } label: {
+        Button {
+            if let id = media.seasonId { app.openSeason(id) } else if let u = media.url { Platform.openURL(u) }
+        } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Color.clear.aspectRatio(3 / 4, contentMode: .fit)
                     .overlay(RemoteImage(url: thumbnail(media.cover, width: 320)))
@@ -675,7 +713,9 @@ private struct MediaTile: View {
             .foregroundStyle(Theme.text)
         }
         .buttonStyle(.pressableCard)
-        .help(L("在浏览器中打开（版权内容，BiliMac 无法播放）"))
+        .contextMenu {
+            if let u = media.url { Button(L("在浏览器中打开")) { Platform.openURL(u) } }
+        }
     }
 }
 

@@ -2,6 +2,17 @@ import SwiftUI
 
 struct HomePage: View {
     @EnvironmentObject var app: AppModel
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     var body: some View {
         let list = app.list(for: app.homeTab.key)
@@ -23,15 +34,16 @@ struct HomePage: View {
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(Theme.text2)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, Platform.isIOS ? 0 : 10)
                         ShelfGrid(list: list, ranked: app.homeTab == .ranking)
                     }
-                    .padding(.horizontal, -10)
+                    .padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.top, 4)
                 .padding(.bottom, 28)
             }
+            .refreshable { await list.reload() }
             .id(app.homeTab)
         }
     }
@@ -49,15 +61,29 @@ private struct ContinueGrid: View {
     /// Not observed: grids should redraw only when their own list changes, not on every app-state change.
     private var app: AppModel { AppModel.shared }
     @ObservedObject var list: PagedList
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
     var body: some View {
         let items = Array(list.items.filter { ($0.progress ?? 0) > 0 }.prefix(6))
+        #if os(iOS)
+        let colCount = tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: colCount)
+        #else
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+        #endif
         Group {
             if !items.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                LazyVGrid(columns: cols, spacing: Platform.isIOS ? 12 : 10) {
                     ForEach(items) { c in
+                        #if os(iOS)
+                        HeroQuickTileButton(card: c)
+                            .contextMenu { CardMenu(card: c) }
+                        #else
                         Button { app.open(c) } label: { QuickTile(card: c) }
                             .buttonStyle(.pressableCard)
                             .contextMenu { CardMenu(card: c) }
+                        #endif
                     }
                 }
             }
@@ -66,16 +92,40 @@ private struct ContinueGrid: View {
     }
 }
 
+#if os(iOS)
+private struct HeroQuickTileButton: View {
+    let card: VideoCard
+    @State private var heroAnchor = HeroAnchorRef()
+
+    var body: some View {
+        Button {
+            HeroTransitionCoordinator.shared.openWithHero(card: card, sourceAnchor: heroAnchor, sourceRadius: 10, app: AppModel.shared)
+        } label: {
+            QuickTile(card: card, heroAnchor: heroAnchor)
+        }
+        .buttonStyle(.pressableCard)
+    }
+}
+#endif
+
 struct ShelfGrid: View {
     let list: PagedList
     var ranked = false
     var emptyText = L("这里还没有内容")
     var removeAction: ((VideoCard) -> Void)? = nil
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
 
     /// The grid redraws when its own list changes, not each time the page around it does: a page re-renders
     /// on every app-state change, and each time the grid re-diffed every card it had.
     var body: some View {
-        ShelfGridContent(list: list, ranked: ranked, emptyText: emptyText, removeAction: removeAction).equatable()
+        #if os(iOS)
+        let cols = tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
+        #else
+        let cols = 3
+        #endif
+        ShelfGridContent(list: list, ranked: ranked, emptyText: emptyText, removeAction: removeAction, iOSColumns: cols).equatable()
     }
 }
 
@@ -86,14 +136,28 @@ private struct ShelfGridContent: View, Equatable {
     let ranked: Bool
     let emptyText: String
     let removeAction: ((VideoCard) -> Void)?
+    let iOSColumns: Int
 
     /// The remove action is always the same call for a given page, so only whether there is one matters.
     static func == (a: Self, b: Self) -> Bool {
-        a.list === b.list && a.ranked == b.ranked && a.emptyText == b.emptyText && (a.removeAction == nil) == (b.removeAction == nil)
+        a.list === b.list && a.ranked == b.ranked && a.emptyText == b.emptyText
+            && (a.removeAction == nil) == (b.removeAction == nil)
+            && a.iOSColumns == b.iOSColumns
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(iOS)
+            let gap: CGFloat = iOSColumns >= 3 ? 18 : 16
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: iOSColumns), alignment: .leading, spacing: 20) {
+                ForEach(Array(list.items.enumerated()), id: \.element.id) { i, card in
+                    ShelfCard(card: card, rank: ranked ? i + 1 : nil, removeAction: removeAction)
+                        .entrance(i, id: card.id, list: list)
+                        .contextMenu { CardMenu(card: card, removeAction: removeAction) }
+                        .onAppear { if i >= list.items.count - 8 { Task { await list.loadMore() } } }
+                }
+            }
+            #else
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 214, maximum: 330), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
                 ForEach(Array(list.items.enumerated()), id: \.element.id) { i, card in
                     Button { app.open(card) } label: {
@@ -105,6 +169,7 @@ private struct ShelfGridContent: View, Equatable {
                     .onAppear { if i >= list.items.count - 8 { Task { await list.loadMore() } } }
                 }
             }
+            #endif
             HStack {
                 Spacer()
                 if list.loading {
@@ -138,6 +203,17 @@ struct ListPage: View {
     var tint: Color = Theme.tint(hex: 0x2B3D4F, light: 0xDCE8F2)
     /// Between the title and the grid (动态: who's live).
     var accessory: AnyView? = nil
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     var body: some View {
         let list = app.list(for: key)
@@ -147,11 +223,12 @@ struct ListPage: View {
                     PageHeader(kicker: kicker, title: title, subtitle: subtitle, list: list)
                     if let accessory { accessory }
                     ShelfGrid(list: list, emptyText: emptyText, removeAction: removeAction)
-                        .padding(.horizontal, -10)
+                        .padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
+            .refreshable { await list.reload() }
             .id(key)
         }
     }
@@ -165,7 +242,7 @@ struct PageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(kicker).font(.system(size: 13, weight: .bold))
-            Text(title).font(.system(size: 48, weight: .black)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(.system(size: Platform.isIOS ? 32 : 48, weight: .black)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 if let subtitle { Text(subtitle) }
                 if !list.items.isEmpty {
@@ -173,7 +250,11 @@ struct PageHeader: View {
                     Text(Lf("%@%@ 个视频", "\(list.items.count)", "\(list.exhausted ? "" : "+")"))
                 }
                 Spacer()
-                Button { Task { await list.reload() } } label: { Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold)) }
+                Button { Task { await list.reload() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .bold))
+                        .touchHitTarget(44)
+                }
                     .buttonStyle(.pressable)
                     .keyboardShortcut("r", modifiers: .command)
                     .help(L("刷新 ⌘R"))
@@ -189,6 +270,17 @@ struct PageHeader: View {
 struct FavoritesPage: View {
     @EnvironmentObject var app: AppModel
     let folderID: Int?
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     var body: some View {
         if let id = folderID, let folder = app.favFolders.first(where: { $0.id == id }) ?? app.favFolders.first {
@@ -198,14 +290,17 @@ struct FavoritesPage: View {
                     VStack(alignment: .leading, spacing: 18) {
                         PageHeader(kicker: L("收藏夹"), title: folder.title, subtitle: Lf("共 %@ 个视频", "\(folder.count)"), list: list)
                         if app.favFolders.count > 1 {
-                            SlidingChips(options: app.favFolders.map { ($0.id, $0.title) },
-                                         selection: Binding(get: { folder.id }, set: { app.go(.favorites($0)) }), style: .white)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SlidingChips(options: app.favFolders.map { ($0.id, $0.title) },
+                                             selection: Binding(get: { folder.id }, set: { app.go(.favorites($0)) }), style: .white)
+                            }
                         }
-                        ShelfGrid(list: list, emptyText: L("收藏夹是空的")).padding(.horizontal, -10)
+                        ShelfGrid(list: list, emptyText: L("收藏夹是空的")).padding(.horizontal, Platform.isIOS ? 0 : -10)
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, pagePadH)
                     .padding(.bottom, 28)
                 }
+                .refreshable { await list.reload() }
                 .id(folder.id)
             }
         } else {

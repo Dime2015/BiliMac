@@ -1,12 +1,20 @@
-import CoreImage.CIFilterBuiltins
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject private var settings = AppSettings.shared
+    #if os(iOS)
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    #endif
     @Namespace private var playerNS
-    /// Narrow window: the full sidebar gives way to the icon rail so pages keep their width.
+    /// Narrow window (macOS) or compact/portrait width (iPadOS < 880 pt).
     @State private var compact = false
+    #if os(iOS)
+    @State private var iPadTier: IPadLayoutTier = .portrait
+    #endif
     static let minSize = CGSize(width: 960, height: 620)
 
     /// 应用内全屏 / 屏幕全屏: the playing video fills the window.
@@ -14,71 +22,190 @@ struct RootView: View {
         if app.route == .featured {
             FeaturedView(feed: app.featured, actions: app.nowActions, fullBleed: true)
         } else if let p = app.nowPlaying {
+            #if os(macOS)
+            let topInset: CGFloat = app.playerMode == .appFull ? 22 : 0
+            let leadingInset: CGFloat = app.playerMode == .appFull ? 64 : 0
+            let bottomInset: CGFloat = 0
+            let topLeading: AnyView? = nil
+            let topTrailing: AnyView? = nil
+            let onSwipeExitFull: (() -> Void)? = nil
+            #else
+            let topInset: CGFloat = 24
+            let leadingInset: CGFloat = 0
+            let bottomInset: CGFloat = 20
+            let topLeading: AnyView? = AnyView(
+                ChromeIcon(icon: "chevron.backward", help: L("退出全屏"), barCompact: true) {
+                    app.exitPlayerMode()
+                }
+            )
+            let topTrailing: AnyView? = AnyView(
+                HStack(spacing: 4) {
+                    ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放"), barCompact: true) {
+                        app.leaveVideos()
+                    }
+                    ChromeIcon(icon: "xmark", help: L("关闭播放器"), barCompact: true) {
+                        app.leaveVideos()
+                        app.closeNowPlaying()
+                    }
+                }
+            )
+            let onSwipeExitFull: (() -> Void)? = { app.exitPlayerMode() }
+            #endif
             PlayerSurface(controller: p, chrome: .full, mode: app.playerMode,
                           onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
                           onDoubleClick: { app.playerDoubleClick() },
-                          topInset: app.playerMode == .appFull ? 22 : 0,
+                          topInset: topInset, bottomInset: bottomInset,
                           header: app.nowCard.map { c in
                               PlayerHeader(title: c.title.isEmpty ? (app.nowDetail?.title ?? "") : c.title,
                                            owner: c.owner.isEmpty ? (app.nowDetail?.ownerName ?? "") : c.owner,
                                            face: app.nowDetail?.ownerFace)
                           },
-                          headerLeadingInset: app.playerMode == .appFull ? 64 : 0)
+                          topLeading: topLeading,
+                          topTrailing: topTrailing,
+                          headerLeadingInset: leadingInset,
+                          onSwipeExitFull: onSwipeExitFull)
                 .matchedGeometryEffect(id: "player", in: playerNS)
                 .background(.black)
                 .environment(\.colorScheme, .dark)
         }
     }
 
-    /// The window's layers: background, the normal UI, and the full-window player over it. A ZStack here asked the
-    /// hidden UI (every kept-alive page, measuring its whole scroll view) for its size on each update of the
-    /// full-window player: 100–400 ms freezes four times a second in 应用内全屏, and through every frame of entering it.
+    /// The window's layers: background, the normal UI, and the full-window player over it.
     private var rootStack: some View {
+        #if os(macOS)
         FillStack { rootLayers }.ignoresSafeArea()
+        #else
+        Color.clear
+            .background {
+                ZStack {
+                    if extDisplay.isExternalPlaybackActive,
+                       !extDisplay.isCustomExternalCanvasActive,
+                       let activePlayer = app.nowPlaying?.player ?? extDisplay.activeLive?.player {
+                        VideoLayer(player: activePlayer, enablesPiP: false, isExternalDisplayLayer: false)
+                            .frame(width: 320, height: 180)
+                            .allowsHitTesting(false)
+                            .onAppear { extDisplay.observe(player: activePlayer) }
+                            .onChange(of: ObjectIdentifier(activePlayer)) { _, _ in
+                                extDisplay.observe(player: activePlayer)
+                            }
+                    }
+                    Theme.ground.ignoresSafeArea()
+                }
+            }
+            .overlay {
+                iPadNormalLayers
+                    .scaleEffect(app.immersive ? 0.97 : 1)
+                    .opacity(app.immersive ? 0 : 1)
+                    .allowsHitTesting(!app.immersive)
+                    .animation(Motion.smooth, value: app.immersive)
+                    .environment(\.playerNamespace, playerNS)
+            }
+            .overlay {
+                HeroTransitionOverlay()
+            }
+            .overlay {
+                if app.immersive {
+                    FillStack { fullPlayer }
+                        .ignoresSafeArea()
+                        .zIndex(5)
+                        .transition(.opacity)
+                }
+            }
+            .statusBarHidden(app.immersive || extDisplay.dimScreenForExternalPlayback)
+            .environment(\.iPadLayoutTier, iPadTier)
+        #endif
     }
 
-    @ViewBuilder private var rootLayers: some View {
-            Theme.ground.ignoresSafeArea()
-            // The normal UI stays alive under the full-window player so pages keep their state.
-            Group {
-                VStack(spacing: 8) {
-                    if app.layoutRoute == .settings {
-                        SettingsPage()
-                    } else {
-                        HStack(spacing: 8) {
-                            if !app.layoutRoute.usesRail && !compact { Sidebar().frame(width: 300) }
-                            else if !settings.railAutoHide || !app.layoutRoute.usesRail { IconRail() }
-                            PageHost().frame(maxWidth: .infinity, maxHeight: .infinity)
+    #if os(iOS)
+    @ViewBuilder private var iPadNormalLayers: some View {
+        if app.layoutRoute == .settings {
+            SettingsPage()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let isPlayerDetailRoute: Bool = {
+                switch app.layoutRoute {
+                case .video, .live: return true
+                default: return false
+                }
+            }()
+            let showPortraitTabBar = compact && !isPlayerDetailRoute
+            let showMini = app.showsNowPlayingBar && app.nowPlaying != nil
+            PageHost()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if showMini || showPortraitTabBar {
+                        VStack(spacing: 8) {
+                            if showMini, let p = app.nowPlaying {
+                                iPadMiniPlayerPill(player: p, actions: app.nowActions, wide: !compact)
+                                    .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.94)).combined(with: .opacity))
+                            }
+                            if showPortraitTabBar {
+                                iPadTabBar(darkGlass: app.layoutRoute == .featured)
+                            }
                         }
-                    }
-                    if app.showsNowPlayingBar, let p = app.nowPlaying {
-                        NowPlayingBar(player: p, actions: app.nowActions)
-                            .frame(height: 84)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .animation(Motion.smooth, value: showMini)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                        .padding(.top, 4)
+                        .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(8)
-                .ignoresSafeArea()
-            }
-            .opacity(app.immersive ? 0 : 1)
-            .allowsHitTesting(!app.immersive)
-            .environment(\.playerNamespace, playerNS)
-
-            if app.immersive {
-                fullPlayer
+                .overlay(alignment: .leading) {
+                    iPadEdgeBackOverlay(enabled: app.canBack && !app.immersive && !isPlayerDetailRoute && app.layoutRoute != .featured) {
+                        app.goBack()
+                    }
                     .ignoresSafeArea()
-                    .zIndex(5)
-                    .transition(.opacity)
+                }
+        }
+    }
+    #endif
+
+    @ViewBuilder private var rootLayers: some View {
+        #if os(macOS)
+        Theme.ground.ignoresSafeArea()
+        // The normal UI stays alive under the full-window player so pages keep their state.
+        Group {
+            VStack(spacing: 8) {
+                if app.layoutRoute == .settings {
+                    SettingsPage()
+                } else {
+                    HStack(spacing: 8) {
+                        if !app.layoutRoute.usesRail && !compact { Sidebar().frame(width: 300) }
+                        else if !settings.railAutoHide || !app.layoutRoute.usesRail { IconRail() }
+                        PageHost().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                if app.showsNowPlayingBar, let p = app.nowPlaying {
+                    NowPlayingBar(player: p, actions: app.nowActions, compact: false)
+                        .frame(height: 84)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .padding(8)
+            .ignoresSafeArea()
+        }
+        .opacity(app.immersive ? 0 : 1)
+        .allowsHitTesting(!app.immersive)
+        .environment(\.playerNamespace, playerNS)
+
+        if app.immersive {
+            fullPlayer
+                .ignoresSafeArea()
+                .zIndex(5)
+                .transition(.opacity)
+        }
+        #endif
     }
 
     var body: some View {
         rootStack
         .overlay(alignment: .leading) {
+            #if os(macOS)
             // Hot zone starts at the window edge so flicking the pointer left reveals the rail.
             if !app.immersive, app.layoutRoute.usesRail, settings.railAutoHide {
                 AutoHideRail(bottomInset: app.showsNowPlayingBar ? 100 : 8)
             }
+            #endif
         }
         .floatingLayer()
         .overlay(alignment: .top) { toast }
@@ -88,16 +215,48 @@ struct RootView: View {
                 if ok { Task { await app.didLogin() } }
             }
         }
+        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
             app.windowExitedFullScreen()
         }
         .frame(minWidth: Self.minSize.width, minHeight: Self.minSize.height)
         .onGeometryChange(for: Bool.self) { $0.size.width < 1180 } action: { compact = $0 }
-        .foregroundStyle(Theme.text)
         .background(WindowAccessor())
         .onChange(of: lightsPlacement, initial: true) { _, p in TrafficLights.shared.placement = p }
+        #else
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            compact = w < 880
+            iPadTier = w < 520 ? .narrow : (w < 880 ? .portrait : .landscape)
+        }
+        #endif
+        #if os(iOS)
+        .overlay {
+            if extDisplay.showCinemaRemote && extDisplay.isDedicatedExternalActive && (app.nowPlaying != nil || extDisplay.activeLive != nil) {
+                ExternalCinemaRemoteView()
+                    .environmentObject(app)
+                    .zIndex(15)
+                    .transition(.opacity)
+            }
+        }
+        .overlay {
+            if extDisplay.dimScreenForExternalPlayback {
+                ExternalBlackScreenDimOverlay {
+                    extDisplay.dimScreenForExternalPlayback = false
+                }
+                .zIndex(20)
+                .transition(.opacity)
+            }
+        }
+        .onChange(of: app.nowCard?.bvid) { _, newValue in
+            if newValue != nil && extDisplay.isDedicatedExternalActive {
+                extDisplay.showCinemaRemote = true
+            }
+        }
+        #endif
+        .foregroundStyle(Theme.text)
     }
 
+    #if os(macOS)
     /// Where the window buttons go for the current layout.
     private var lightsPlacement: TrafficLights.Placement {
         if app.immersive { return .system }
@@ -105,6 +264,7 @@ struct RootView: View {
         if app.layoutRoute.usesRail { return settings.railAutoHide ? .system : .rail }
         return compact ? .rail : .sidebar
     }
+    #endif
 
     @ViewBuilder private var toast: some View {
         if let t = app.toast {
@@ -139,7 +299,12 @@ struct RootView: View {
 /// move made AppKit recompute the window's drag region, walking the whole view tree every frame.
 private struct PageHost: View {
     @EnvironmentObject var app: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var alive: [Route] = []
+    #if os(iOS)
+    @ObservedObject private var detailDrag = DetailDragCoordinator.shared
+    @ObservedObject private var hero = HeroTransitionCoordinator.shared
+    #endif
 
     static func cacheable(_ r: Route) -> Bool {
         switch r {
@@ -150,12 +315,34 @@ private struct PageHost: View {
 
     var body: some View {
         let current = app.route
+        #if os(iOS)
+        let isVideoRoute: Bool = {
+            if case .video = current { return true }
+            return false
+        }()
+        let peeking = isVideoRoute && (detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5)
+        let peekRoute: Route? = peeking ? app.returnRouteFromVideo : nil
+        let peekProgress = detailDrag.isDismissing ? 1.0 : detailDrag.progress(for: 760)
+        #endif
         let routes = alive.contains(current) || !Self.cacheable(current) ? alive : alive + [current]
         // Pages on top of each other at the host's full size: a ZStack measured every kept-alive page (up to six,
         // each measuring everything in its scroll view) on every switch.
         FillStack {
             ForEach(routes, id: \.self) { r in
                 let on = r == current
+                #if os(iOS)
+                let isPeek = (r == peekRoute)
+                let isHeroUnderlay = (r == hero.underlayRoute)
+                let heroSuppressesPageAnim = isHeroUnderlay || hero.phase == .opening || hero.phase == .closing
+                PageContent(route: r, loggedIn: app.account.loggedIn, firstFavFolder: app.favFolders.first?.id)
+                    .equatable()
+                    .scaleEffect(isPeek ? (0.96 + 0.04 * peekProgress) : 1)
+                    .opacity(on ? 1 : (isHeroUnderlay ? 1 : (isPeek ? (0.55 + 0.45 * peekProgress) : 0)))
+                    .allowsHitTesting(on && !isHeroUnderlay)
+                    .accessibilityHidden(!on)
+                    .zIndex(on ? 1 : ((isHeroUnderlay || isPeek) ? 0.5 : 0))
+                    .animation((detailDrag.isDragging || heroSuppressesPageAnim) ? nil : (on ? Motion.page : Motion.exit), value: on)
+                #else
                 PageContent(route: r, loggedIn: app.account.loggedIn, firstFavFolder: app.favFolders.first?.id)
                     .equatable()
                     .opacity(on ? 1 : 0)
@@ -163,8 +350,24 @@ private struct PageHost: View {
                     .accessibilityHidden(!on)
                     .zIndex(on ? 1 : 0)
                     .animation(on ? Motion.page : Motion.exit, value: on)
+                #endif
             }
             if !Self.cacheable(current) {
+                #if os(iOS)
+                let disableVideoTransition: Bool = {
+                    if case .video(let c) = current, hero.active?.bvid == c.bvid { return true }
+                    return hero.phase == .opening || hero.phase == .closing
+                }()
+                PageContent(route: current, loggedIn: app.account.loggedIn, firstFavFolder: app.favFolders.first?.id)
+                    .equatable()
+                    .id(current)
+                    .zIndex(2)
+                    .transition(reduceMotion || disableVideoTransition
+                        ? .identity
+                        : .asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.965, anchor: .bottom)).combined(with: .offset(y: 22)),
+                            removal: .opacity.animation(Motion.exit)))
+                #else
                 PageContent(route: current, loggedIn: app.account.loggedIn, firstFavFolder: app.favFolders.first?.id)
                     .equatable()
                     .id(current)
@@ -172,6 +375,7 @@ private struct PageHost: View {
                     .transition(.asymmetric(
                         insertion: .opacity,
                         removal: .opacity.animation(Motion.exit)))
+                #endif
             }
         }
         .onChange(of: current, initial: true) {
@@ -222,6 +426,12 @@ private struct PageContent: View, Equatable {
             case .live(let id): LivePage(roomId: id).id(id)
             case .liveHome: LiveHomePage()
             case .downloads: DownloadsPage()
+            case .myHub:
+                #if os(iOS)
+                MyHubPage()
+                #else
+                EmptyView()
+                #endif
             case .settings: EmptyView()
             }
         }
@@ -245,19 +455,44 @@ struct MainPanel<Content: View>: View {
 
 struct TopBar: View {
     @EnvironmentObject var app: AppModel
+    @State private var compact = false
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
 
     var body: some View {
-        HStack(spacing: 10) {
+        #if os(iOS)
+        if tier == .landscape {
+            iPadLandscapeTopBar()
+        } else {
+            HStack(spacing: 10) {
+                if app.canBack {
+                    CircleIconButton(icon: "chevron.left", label: L("后退"), enabled: true) { app.goBack() }
+                }
+                SearchBox(search: app.search, maxWidth: .infinity)
+                AccountButton()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        #else
+        HStack(spacing: compact ? 8 : 10) {
             CircleIconButton(icon: "chevron.left", label: L("后退"), enabled: app.canBack) { app.goBack() }
-            CircleIconButton(icon: "chevron.right", label: L("前进"), enabled: app.canForward) { app.goForward() }
-            SearchBox(search: app.search).padding(.leading, 6)
-            Spacer()
-            AppearanceSwitch()
-            CircleIconButton(icon: "gearshape", label: L("设置"), size: 36) { app.go(.settings) }
+            if !compact {
+                CircleIconButton(icon: "chevron.right", label: L("前进"), enabled: app.canForward) { app.goForward() }
+            }
+            SearchBox(search: app.search).padding(.leading, compact ? 0 : 6)
+            Spacer(minLength: 4)
+            if !compact {
+                AppearanceSwitch()
+                CircleIconButton(icon: "gearshape", label: L("设置"), size: 36) { app.go(.settings) }
+            }
             AccountButton()
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, compact ? 14 : 24)
+        .padding(.vertical, compact ? 10 : 14)
+        .onGeometryChange(for: Bool.self) { Platform.isIOS && $0.size.width < 760 } action: { compact = $0 }
+        #endif
     }
 }
 
@@ -356,10 +591,10 @@ private struct Sidebar: View {
 struct LogoMark: View {
     var size: CGFloat = 30
     /// The knitted TV from the app icon; falls back to a pink tile when run outside the .app bundle.
-    private static let logo: NSImage? = Bundle.main.url(forResource: "Logo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    private static let logo: PlatformImage? = Bundle.main.url(forResource: "Logo", withExtension: "png").flatMap(PlatformImage.fromURL)
     var body: some View {
         if let logo = Self.logo {
-            Image(nsImage: logo).resizable().interpolation(.high)
+            Image(platformImage: logo).resizable().interpolation(.high)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
         } else {
@@ -558,7 +793,7 @@ private struct IconRail: View {
     var body: some View {
         VStack(spacing: 6) {
             // 34 below the window top, like the sidebar's logo row: the same gap under the window buttons.
-            LogoMark(size: 32).padding(.top, 34).padding(.bottom, 14)
+            LogoMark(size: 32).padding(.top, Platform.isIOS ? 12 : 34).padding(.bottom, 14)
 
             RailIcon(icon: "house", label: L("首页"), selected: app.route == .home, ns: ns) { app.go(.home) }
             RailIcon(icon: "play.rectangle", label: L("精选"), selected: app.route == .featured, ns: ns) { app.go(.featured) }
@@ -571,8 +806,8 @@ private struct IconRail: View {
                     }
                 }
             RailIcon(icon: "tv", label: L("直播"), selected: app.onLivePages, ns: ns) { app.go(.liveHome) }
-            RailIcon(icon: "books.vertical", label: L("历史记录"), selected: app.route == .history, ns: ns) { app.go(.history) }
-            RailIcon(icon: "clock", label: L("稍后再看"), selected: app.route == .watchLater, ns: ns) { app.go(.watchLater) }
+            RailIcon(icon: "clock", label: L("历史记录"), selected: app.route == .history, ns: ns) { app.go(.history) }
+            RailIcon(icon: "rectangle.stack.badge.play", label: L("稍后再看"), selected: app.route == .watchLater, ns: ns) { app.go(.watchLater) }
             RailIcon(icon: "star", label: L("收藏夹"), selected: { if case .favorites = app.route { return true }; return false }(), ns: ns) {
                 app.go(.favorites(nil))
             }
@@ -581,12 +816,14 @@ private struct IconRail: View {
             RailIcon(icon: "arrow.down.circle", label: L("下载"), selected: app.route == .downloads, ns: ns) { app.go(.downloads) }
             Spacer()
             // Only the 精选 / video pages hide the rail; elsewhere it is just the narrow-window sidebar.
+            #if os(macOS)
             if app.route.usesRail {
                 RailIcon(icon: settings.railAutoHide ? "pin" : "sidebar.left",
                          label: settings.railAutoHide ? L("固定侧栏") : L("自动隐藏侧栏"), selected: false, ns: ns) {
                     withAnimation(.easeOut(duration: 0.2)) { settings.railAutoHide.toggle() }
                 }
             }
+            #endif
             RailIcon(icon: "gearshape", label: L("设置"), selected: false, ns: ns) { app.go(.settings) }
                 .padding(.bottom, 10)
         }
@@ -627,22 +864,165 @@ struct NowPlayingBar: View {
     @ObservedObject var player: PlayerController
     @ObservedObject var actions: VideoActions
     @ObservedObject private var settings = AppSettings.shared
+    #if os(iOS)
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    #endif
+    var compact = false
     @State private var showStats = false
 
     var body: some View {
-        HStack(spacing: 16) {
-            left.frame(maxWidth: .infinity, alignment: .leading)
-            center.frame(maxWidth: 720)
-            right.frame(maxWidth: .infinity, alignment: .trailing)
+        if compact {
+            compactBar
+        } else {
+            GeometryReader { g in
+                let w = g.size.width
+                let showBadge = settings.infoOverlay != .off && w >= 1220
+                let showStatsBtn = w >= 960
+                let volWidth: CGFloat = w >= 1060 ? (Platform.isIOS ? 68 : 90) : (w >= 920 ? 52 : 0)
+                let leftMax = min(max(w * 0.27, 200), 340)
+                HStack(spacing: Platform.isIOS ? 12 : 16) {
+                    left(compactThumb: w < 1000)
+                        .frame(maxWidth: leftMax, alignment: .leading)
+                        .clipped()
+                    center(tight: w < 1040)
+                        .frame(maxWidth: 640)
+                        .frame(maxWidth: .infinity)
+                        .layoutPriority(1)
+                    right(showBadge: showBadge, showStatsBtn: showStatsBtn, volumeSliderWidth: volWidth)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, 12)
+                .frame(width: g.size.width, height: g.size.height, alignment: .center)
+            }
         }
-        .padding(.horizontal, 12)
     }
 
-    private var left: some View {
-        HStack(spacing: 14) {
-            Button { app.expandNowPlaying() } label: {
-                VideoLayer(player: player.player)
-                    .frame(width: 128, height: 72)
+    private var compactBar: some View {
+        VStack(spacing: 0) {
+            GeometryReader { g in
+                let frac = player.clock.duration > 0 ? min(max(player.clock.time / player.clock.duration, 0), 1) : 0
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Theme.line.opacity(0.4))
+                    Rectangle().fill(Theme.pink).frame(width: g.size.width * frac)
+                }
+            }
+            .frame(height: 2)
+            HStack(spacing: 10) {
+                Button {
+                    #if os(iOS)
+                    if extDisplay.isDedicatedExternalActive {
+                        extDisplay.showCinemaRemote = true
+                    } else {
+                        app.expandNowPlaying()
+                    }
+                    #else
+                    app.expandNowPlaying()
+                    #endif
+                } label: {
+                    HStack(spacing: 10) {
+                        #if os(iOS)
+                        if extDisplay.isDedicatedExternalActive {
+                            ZStack {
+                                Color.black
+                                RemoteImage(url: thumbnail(app.nowCard?.cover, width: 240), contentMode: .fill)
+                                    .opacity(0.65)
+                                Image(systemName: "tv.and.mediabox")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Theme.pink)
+                            }
+                            .frame(width: 64, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        } else {
+                            VideoLayer(player: player.player, enablesPiP: false)
+                                .frame(width: 64, height: 36)
+                                .background(.black)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        #else
+                        VideoLayer(player: player.player, enablesPiP: false)
+                            .frame(width: 64, height: 36)
+                            .background(.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        #endif
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.nowCard?.title ?? "")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                            if let owner = app.nowCard?.owner, !owner.isEmpty {
+                                Text(owner)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.text2)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+
+                PlayPauseButton(clock: player.clock, size: 34) { player.togglePlay() }
+                    .touchHitTarget(44)
+                Button { app.playNext() } label: {
+                    Image(systemName: "forward.end.fill").font(.system(size: 16)).foregroundStyle(Theme.text2)
+                }
+                .buttonStyle(.pressable)
+                .touchHitTarget(44)
+                Button { withAnimation(Motion.page) { app.closeNowPlaying() } } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+                }
+                .buttonStyle(.pressable)
+                .touchHitTarget(44)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxHeight: .infinity)
+        }
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func left(compactThumb: Bool) -> some View {
+        let thumbW: CGFloat = compactThumb ? 96 : 128
+        let thumbH: CGFloat = compactThumb ? 54 : 72
+        return HStack(spacing: compactThumb ? 10 : 14) {
+            Button {
+                #if os(iOS)
+                if extDisplay.isDedicatedExternalActive {
+                    extDisplay.showCinemaRemote = true
+                } else {
+                    app.expandNowPlaying()
+                }
+                #else
+                app.expandNowPlaying()
+                #endif
+            } label: {
+                #if os(iOS)
+                if extDisplay.isDedicatedExternalActive {
+                    ZStack {
+                        Color.black
+                        RemoteImage(url: thumbnail(app.nowCard?.cover, width: 320), contentMode: .fill)
+                            .opacity(0.65)
+                        Image(systemName: "tv.and.mediabox")
+                            .font(.system(size: compactThumb ? 16 : 20, weight: .bold))
+                            .foregroundStyle(Theme.pink)
+                    }
+                    .frame(width: thumbW, height: thumbH)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else {
+                    VideoLayer(player: player.player, enablesPiP: false)
+                        .frame(width: thumbW, height: thumbH)
+                        .background(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .bold))
+                                .padding(5).background(.black.opacity(0.55), in: Circle()).padding(5)
+                                .foregroundStyle(.white)
+                        }
+                }
+                #else
+                VideoLayer(player: player.player, enablesPiP: false)
+                    .frame(width: thumbW, height: thumbH)
                     .background(.black)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(alignment: .topTrailing) {
@@ -650,17 +1030,29 @@ struct NowPlayingBar: View {
                             .padding(5).background(.black.opacity(0.55), in: Circle()).padding(5)
                             .foregroundStyle(.white)
                     }
+                #endif
             }
             .buttonStyle(.pressable)
             .help(L("展开播放器"))
             VStack(alignment: .leading, spacing: 3) {
-                Button { app.expandNowPlaying() } label: {
+                Button {
+                    #if os(iOS)
+                    if extDisplay.isDedicatedExternalActive {
+                        extDisplay.showCinemaRemote = true
+                    } else {
+                        app.expandNowPlaying()
+                    }
+                    #else
+                    app.expandNowPlaying()
+                    #endif
+                } label: {
                     Text(app.nowCard?.title ?? "").font(.system(size: 14, weight: .medium)).lineLimit(1)
                 }
                 .buttonStyle(.pressable)
                 OwnerLink(name: app.nowCard?.owner ?? "", mid: app.nowCard?.ownerMid ?? app.nowDetail?.ownerMid,
                           font: .system(size: 12), color: Theme.text2)
             }
+            .frame(minWidth: 0, alignment: .leading)
             Button { actions.toggleLike() } label: {
                 Image(systemName: actions.relation.like ? "hand.thumbsup.fill" : "hand.thumbsup")
                     .contentTransition(.symbolEffect(.replace))
@@ -673,10 +1065,10 @@ struct NowPlayingBar: View {
         }
     }
 
-    private var center: some View {
+    private func center(tight: Bool) -> some View {
         let autoNext = app.nowContext == .featured ? $settings.featuredAutoNext : $settings.detailAutoNext
         return VStack(spacing: 8) {
-            HStack(spacing: 22) {
+            HStack(spacing: tight ? 14 : (Platform.isIOS ? 18 : 22)) {
                 Button { autoNext.wrappedValue.toggle() } label: {
                     Image(systemName: "repeat").font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(autoNext.wrappedValue ? Theme.pink : Theme.text2)
@@ -699,32 +1091,42 @@ struct NowPlayingBar: View {
         }
     }
 
-    private var right: some View {
-        HStack(spacing: 14) {
-            if settings.infoOverlay != .off {
+    private func right(showBadge: Bool, showStatsBtn: Bool, volumeSliderWidth: CGFloat) -> some View {
+        HStack(spacing: Platform.isIOS ? 12 : 14) {
+            if showBadge {
                 // The bitrate changes every second. The bar sits under every page, so the text is drawn over a
                 // placeholder that only changes with the quality / codec / line: a tick can't re-lay out the window.
                 Text(player.badgeTemplate).font(Theme.mono).hidden()
                     .overlay(alignment: .leading) {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            Text(player.badge).font(Theme.mono).foregroundStyle(Theme.text2).fixedSize()
-                        }
+                        NowPlayingBadgeText(player: player)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 4))
                     .lineLimit(1)
             }
-            Button { withAnimation(Motion.pop) { showStats.toggle() } } label: {
-                Image(systemName: "chart.xyaxis.line").font(.system(size: 15)).foregroundStyle(showStats ? Theme.pink : Theme.text2)
+            if showStatsBtn {
+                Button { withAnimation(Motion.pop) { showStats.toggle() } } label: {
+                    Image(systemName: "chart.xyaxis.line").font(.system(size: 15)).foregroundStyle(showStats ? Theme.pink : Theme.text2)
+                }
+                .buttonStyle(.pressable)
+                .help(L("统计信息"))
+                .floatingPanel(id: "bar-stats", isPresented: $showStats, placement: .above(.trailing)) {
+                    StatsPanel(controller: player, closable: false)
+                        .shadow(color: Theme.shadow, radius: 24, y: 12)
+                }
             }
-            .buttonStyle(.pressable)
-            .help(L("统计信息"))
-            .floatingPanel(id: "bar-stats", isPresented: $showStats, placement: .above(.trailing)) {
-                StatsPanel(controller: player, closable: false)
-                    .shadow(color: Theme.shadow, radius: 24, y: 12)
-            }
-            VolumeBar(player: player)
-            Button { app.expandNowPlaying() } label: {
+            VolumeBar(player: player, sliderWidth: volumeSliderWidth)
+            Button {
+                #if os(iOS)
+                if extDisplay.isDedicatedExternalActive {
+                    extDisplay.showCinemaRemote = true
+                } else {
+                    app.expandNowPlaying()
+                }
+                #else
+                app.expandNowPlaying()
+                #endif
+            } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
             }
             .buttonStyle(.pressable)
@@ -756,6 +1158,16 @@ struct PlayPauseButton: View {
         .buttonStyle(.pressable)
         .onHover { hover = $0 }
         .help(clock.playing ? L("暂停") : L("播放"))
+    }
+}
+
+private struct NowPlayingBadgeText: View {
+    @ObservedObject var player: PlayerController
+
+    var body: some View {
+        ActiveTimeline(active: player.isPlaying, interval: 1) {
+            Text(player.badge).font(Theme.mono).foregroundStyle(Theme.text2).fixedSize()
+        }
     }
 }
 
@@ -816,7 +1228,7 @@ struct LoginView: View {
     enum Kind { case web, appFeed }
     var kind: Kind = .web
     let done: (Bool) -> Void
-    @State private var qr: NSImage?
+    @State private var qr: PlatformImage?
     @State private var message = L("正在获取二维码…")
     @State private var scanned = false
     @State private var task: Task<Void, Never>?
@@ -828,7 +1240,7 @@ struct LoginView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12).fill(.white)
                 if let qr {
-                    Image(nsImage: qr).interpolation(.none).resizable().padding(12).opacity(scanned ? 0.12 : 1)
+                    Image(platformImage: qr).interpolation(.none).resizable().padding(12).opacity(scanned ? 0.12 : 1)
                 } else {
                     ProgressView().tint(.black)
                 }
@@ -855,7 +1267,7 @@ struct LoginView: View {
             }
         }
         .padding(32)
-        .frame(width: 380)
+        .frame(maxWidth: 380)
         .background(Theme.panel)
         .onAppear(perform: start)
         .onDisappear { task?.cancel() }
@@ -910,15 +1322,8 @@ struct LoginView: View {
         }
     }
 
-    static func qrImage(_ s: String) -> NSImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(s.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
-        let rep = NSCIImageRep(ciImage: out)
-        let img = NSImage(size: rep.size)
-        img.addRepresentation(rep)
-        return img
+    static func qrImage(_ s: String) -> PlatformImage? {
+        Platform.qrImage(s)
     }
 }
 
@@ -939,3 +1344,52 @@ extension View {
         if let ns { matchedGeometryEffect(id: "player", in: ns) } else { self }
     }
 }
+
+#if os(iOS)
+private struct ExternalBlackScreenDimOverlay: View {
+    let onWake: () -> Void
+    @State private var hintOpacity: Double = 0.32
+    @State private var fadeTask: Task<Void, Never>?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack {
+                Spacer()
+                Text(L("外接播放中 · 双击唤醒屏幕"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(hintOpacity))
+                    .padding(.bottom, 28)
+            }
+        }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            onWake()
+        }
+        .onTapGesture(count: 1) {
+            scheduleHintFade(initialOpacity: 0.28, delay: 2.0)
+        }
+        .onAppear {
+            scheduleHintFade(initialOpacity: 0.32, delay: 2.5)
+        }
+        .onDisappear {
+            fadeTask?.cancel()
+            fadeTask = nil
+        }
+    }
+
+    private func scheduleHintFade(initialOpacity: Double, delay: Double) {
+        fadeTask?.cancel()
+        hintOpacity = initialOpacity
+        fadeTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.6)) {
+                hintOpacity = 0
+            }
+        }
+    }
+}
+#endif

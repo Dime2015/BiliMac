@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Network
+import os
 
 /// CDN node to force for video/audio segment requests (same signed path, different host).
 enum CDNNode: String, CaseIterable, Identifiable {
@@ -264,7 +265,16 @@ final class HLSProxy: NSObject {
     static let shared = HLSProxy()
 
     private var listener: NWListener?
-    private(set) var port: UInt16 = 0
+    private var listenerReady = false
+    private var restartScheduled = false
+    private var _port: UInt16 = 0
+    var port: UInt16 {
+        lock.lock()
+        defer { lock.unlock() }
+        return _port
+    }
+    private var activeEnsureTask: Task<UInt16, Never>?
+    private var activeEnsureID: UInt64 = 0
     private var streams: [String: HLSStream] = [:]
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "hls.proxy")
@@ -285,52 +295,255 @@ final class HLSProxy: NSObject {
     private var statStart = Date()
     private(set) var lastMbps: Double = 0
 
+    private func setPort(_ p: UInt16) {
+        lock.lock()
+        _port = p
+        lock.unlock()
+    }
+
     func start() throws {
         let ready = DispatchSemaphore(value: 0)
-        let l = try makeListener(port: .any) { ready.signal() }
-        _ = ready.wait(timeout: .now() + 3)
-        port = l.port?.rawValue ?? 0
+        startWithFallback(preferCurrentPort: false, timeout: 1.5) { _ in
+            ready.signal()
+        }
+        _ = ready.wait(timeout: .now() + 2.0)
         log("HLS proxy on 127.0.0.1:\(port)")
     }
 
-    /// Listens on 127.0.0.1. If the listener fails later (it can after a sleep or a network change), it's
-    /// started again on the same port, so the players' URLs keep working.
-    @discardableResult
-    private func makeListener(port: NWEndpoint.Port, onReady: @escaping () -> Void = {}) throws -> NWListener {
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
-        params.allowLocalEndpointReuse = true
-        let l = try NWListener(using: params)
-        var wasReady = false
-        l.stateUpdateHandler = { [weak self, weak l] state in
-            switch state {
-            case .ready:
-                wasReady = true
-                onReady()
-            case .failed(let e):
-                log("listener failed: \(e)")
-                onReady()
-                l?.cancel()
-                guard wasReady, let self, self.port != 0 else { return }
-                self.queue.asyncAfter(deadline: .now() + 1) { self.restartListener() }
-            default: break
+    /// Listens on 127.0.0.1. If the listener fails later (for example after sleep, lock, or backgrounding),
+    /// it restarts cleanly on the same port when possible or falls back to an ephemeral port.
+    private func startListener(preferredPort: UInt16?, timeout: Double, completion: @escaping (Bool) -> Void) {
+        queue.async { [self] in
+            let old = self.listener
+            self.listener = nil
+            self.listenerReady = false
+            old?.stateUpdateHandler = nil
+            old?.newConnectionHandler = nil
+            old?.cancel()
+
+            let requested: NWEndpoint.Port = preferredPort.flatMap { $0 > 0 ? NWEndpoint.Port(rawValue: $0) : nil } ?? .any
+            let params = NWParameters.tcp
+            params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: requested)
+            params.allowLocalEndpointReuse = true
+
+            let l: NWListener
+            do {
+                l = try NWListener(using: params)
+            } catch {
+                log("HLS proxy listener init failed: \(error)")
+                completion(false)
+                return
+            }
+
+            var settled = false
+            var wasReady = false
+            func finish(_ ok: Bool) {
+                guard !settled else { return }
+                settled = true
+                completion(ok)
+            }
+
+            func tearDown(_ listener: NWListener) {
+                if self.listener === listener {
+                    self.listener = nil
+                    self.listenerReady = false
+                }
+                listener.stateUpdateHandler = nil
+                listener.newConnectionHandler = nil
+                listener.cancel()
+            }
+
+            l.stateUpdateHandler = { [weak self, weak l] state in
+                guard let self, let l, self.listener === l else { return }
+                switch state {
+                case .ready:
+                    wasReady = true
+                    let bound = l.port?.rawValue ?? preferredPort ?? 0
+                    self.setPort(bound)
+                    self.listenerReady = bound != 0
+                    log("HLS proxy ready on 127.0.0.1:\(bound)")
+                    finish(bound != 0)
+                case .waiting(let e):
+                    log("HLS proxy listener waiting: \(e)")
+                    tearDown(l)
+                    if !settled {
+                        finish(false)
+                    } else if wasReady {
+                        self.scheduleAutoRestart()
+                    }
+                case .failed(let e):
+                    log("HLS proxy listener failed: \(e)")
+                    tearDown(l)
+                    if !settled {
+                        finish(false)
+                    } else if wasReady {
+                        self.scheduleAutoRestart()
+                    }
+                case .cancelled:
+                    self.listenerReady = false
+                    if self.listener === l { self.listener = nil }
+                    finish(false)
+                default:
+                    break
+                }
+            }
+            l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+            self.listener = l
+            l.start(queue: self.queue)
+
+            self.queue.asyncAfter(deadline: .now() + timeout) { [weak self, weak l] in
+                guard let self, let l, self.listener === l, !settled else { return }
+                log("HLS proxy listener bind timed out")
+                tearDown(l)
+                finish(false)
             }
         }
-        l.newConnectionHandler = { [weak self] c in self?.accept(c) }
-        l.start(queue: queue)
-        listener = l
-        return l
     }
 
-    private func restartListener(attempt: Int = 1) {
-        guard let p = NWEndpoint.Port(rawValue: port) else { return }
-        do {
-            try makeListener(port: p)
-            log("HLS proxy restarted on 127.0.0.1:\(port)")
-        } catch {
-            log("HLS proxy restart failed (\(attempt)): \(error)")
-            if attempt < 10 { queue.asyncAfter(deadline: .now() + 2) { self.restartListener(attempt: attempt + 1) } }
+    private func scheduleAutoRestart() {
+        guard !restartScheduled else { return }
+        restartScheduled = true
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.restartScheduled = false
+            guard self.listener == nil || !self.listenerReady else { return }
+            self.ensureRunning()
         }
+    }
+
+    private func startWithFallback(preferCurrentPort: Bool, timeout: Double = 1.5, completion: @escaping (Bool) -> Void) {
+        let cur = port
+        if preferCurrentPort, cur != 0 {
+            startListener(preferredPort: cur, timeout: 0.9) { [self] ok in
+                if ok {
+                    completion(true)
+                } else {
+                    self.startListener(preferredPort: nil, timeout: timeout, completion: completion)
+                }
+            }
+        } else {
+            startListener(preferredPort: nil, timeout: timeout, completion: completion)
+        }
+    }
+
+    private func startWithFallbackAsync(preferCurrentPort: Bool, timeout: Double = 1.5) async -> Bool {
+        await withCheckedContinuation { cont in
+            startWithFallback(preferCurrentPort: preferCurrentPort, timeout: timeout) { ok in
+                cont.resume(returning: ok)
+            }
+        }
+    }
+
+    private func probePort(_ port: UInt16, timeout: Double = 0.8) async -> Bool {
+        guard port != 0, let nwPort = NWEndpoint.Port(rawValue: port) else { return false }
+        return await withCheckedContinuation { cont in
+            let conn = NWConnection(host: "127.0.0.1", port: nwPort, using: .tcp)
+            let probeQueue = DispatchQueue(label: "hls.proxy.probe.\(port)")
+            let finished = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func complete(_ ok: Bool) {
+                let already = finished.withLock { done in
+                    if done { return true }
+                    done = true
+                    return false
+                }
+                guard !already else { return }
+                conn.stateUpdateHandler = nil
+                conn.cancel()
+                cont.resume(returning: ok)
+            }
+            probeQueue.asyncAfter(deadline: .now() + timeout) {
+                complete(false)
+            }
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    let req = Data("GET /ping HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".utf8)
+                    conn.send(content: req, completion: .contentProcessed { err in
+                        if err != nil {
+                            complete(false)
+                            return
+                        }
+                        conn.receive(minimumIncompleteLength: 1, maximumLength: 256) { data, _, _, _ in
+                            if let data, String(decoding: data, as: UTF8.self).contains("200 OK") {
+                                complete(true)
+                            } else {
+                                complete(false)
+                            }
+                        }
+                    })
+                case .waiting, .failed, .cancelled:
+                    complete(false)
+                default:
+                    break
+                }
+            }
+            conn.start(queue: probeQueue)
+        }
+    }
+
+    private func acquireOrWaitEnsureTask(verify: Bool, forceRestart: Bool) -> (task: Task<UInt16, Never>, isNew: Bool, waitFirst: Task<UInt16, Never>?) {
+        lock.lock()
+        defer { lock.unlock() }
+        let existing = activeEnsureTask
+        if !forceRestart, let existing {
+            return (existing, false, nil)
+        }
+        if let existing {
+            return (existing, false, existing)
+        }
+        activeEnsureID &+= 1
+        let myID = activeEnsureID
+        let task = Task<UInt16, Never> { [self] in
+            defer { self.clearEnsureTask(id: myID) }
+            let (ready, curPort) = await withCheckedContinuation { (cont: CheckedContinuation<(Bool, UInt16), Never>) in
+                self.queue.async {
+                    cont.resume(returning: (self.listener != nil && self.listenerReady, self.port))
+                }
+            }
+            if !forceRestart && ready && curPort != 0 {
+                let alive = verify ? await self.probePort(curPort) : true
+                if alive {
+                    return curPort
+                }
+                log("HLS proxy probe failed on 127.0.0.1:\(curPort); restarting")
+            }
+            let ok = await self.startWithFallbackAsync(preferCurrentPort: !forceRestart && curPort != 0)
+            let p = self.port
+            if ok && p != 0 {
+                let verified = verify ? await self.probePort(p) : true
+                if verified { return p }
+            }
+            let ok2 = await self.startWithFallbackAsync(preferCurrentPort: false)
+            let p2 = self.port
+            if ok2 && p2 != 0 {
+                let verified2 = verify ? await self.probePort(p2) : true
+                if verified2 { return p2 }
+            }
+            return ok2 ? p2 : 0
+        }
+        activeEnsureTask = task
+        return (task, true, nil)
+    }
+
+    private func clearEnsureTask(id: UInt64) {
+        lock.lock()
+        if activeEnsureID == id { activeEnsureTask = nil }
+        lock.unlock()
+    }
+
+    func ensureListening(verify: Bool = true, forceRestart: Bool = false) async -> UInt16 {
+        while true {
+            let step = acquireOrWaitEnsureTask(verify: verify, forceRestart: forceRestart)
+            if let waitFirst = step.waitFirst {
+                _ = await waitFirst.value
+                continue
+            }
+            return await step.task.value
+        }
+    }
+
+    func ensureRunning() {
+        Task { _ = await ensureListening(verify: true) }
     }
 
     func register(_ s: HLSStream) -> URL {
@@ -340,6 +553,18 @@ final class HLSProxy: NSObject {
 
     func unregister(_ id: String) {
         lock.lock(); streams[id] = nil; lock.unlock()
+    }
+
+    /// A single MP4 (试看 clips), passed through with the headers the CDN wants; the player asks for byte ranges.
+    private var files: [String: [URL]] = [:]
+
+    func registerFile(id: String, urls: [URL]) -> URL {
+        lock.lock(); files[id] = urls; lock.unlock()
+        return URL(string: "http://127.0.0.1:\(port)/f/\(id)/clip.mp4")!
+    }
+
+    func unregisterFile(_ id: String) {
+        lock.lock(); files[id] = nil; lock.unlock()
     }
 
     /// Fetches SIDX for both tracks and builds the HLS description.
@@ -413,14 +638,22 @@ final class HLSProxy: NSObject {
         guard parts.count >= 2 else { return respond(c, 400, "bad request") }
         let method = String(parts[0])
         let path = String(parts[1]).components(separatedBy: "?")[0]
+        if path == "/ping" {
+            return respond(c, 200, "ok", head: method == "HEAD")
+        }
         var headers: [String: String] = [:]
         for l in lines.dropFirst() {
             if let i = l.firstIndex(of: ":") {
                 headers[l[..<i].lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces)
             }
         }
-        // /s/<id>/<file>
+        // /s/<id>/<file>, or /f/<id>/clip.mp4
         let comps = path.split(separator: "/").map(String.init)
+        if comps.count == 3, comps[0] == "f" {
+            lock.lock(); let urls = files[comps[1]]; lock.unlock()
+            guard let urls else { return respond(c, 404, "unknown file") }
+            return proxyFile(c, urls: urls, range: headers["range"], label: comps[1])
+        }
         guard comps.count == 3, comps[0] == "s" else { return respond(c, 404, "not found") }
         lock.lock(); let s = streams[comps[1]]; lock.unlock()
         guard let s else { return respond(c, 404, "unknown stream") }
@@ -526,6 +759,19 @@ final class HLSProxy: NSObject {
         } else {
             queue.async { self.startNext(p) }
         }
+    }
+
+    private func proxyFile(_ c: NWConnection, urls: [URL], range: String?, label: String) {
+        let p = Pipe(conn: c, stream: nil, urls: urls, range: range, label: label, stats: nil, isVideo: false)
+        c.stateUpdateHandler = { [weak self, weak p] st in
+            switch st {
+            case .failed, .cancelled:
+                guard let self, let p else { return }
+                self.queue.async { p.closed = true; p.task?.cancel() }
+            default: break
+            }
+        }
+        queue.async { self.startNext(p) }
     }
 
     /// Gets the stream fresh URLs, then starts the pipe on them (or answers 502 when that fails).
@@ -677,35 +923,57 @@ extension Array where Element: Hashable {
     }
 }
 
-/// Per-stream download statistics shown in the 统计信息 overlay.
+/// Per-stream download statistics shown in the 统计信息 overlay (O(1) ring buckets per chunk).
 final class StreamStats {
     struct Seg { let at: Date; let bytes: Int; let seconds: Double; let host: String; let video: Bool }
+    private struct RingBuckets {
+        private var slots = [(sec: Int, bytes: Int)](repeating: (0, 0), count: 12)
+
+        mutating func add(_ bytes: Int, sec: Int) {
+            let idx = abs(sec) % slots.count
+            if slots[idx].sec == sec {
+                slots[idx].bytes += bytes
+            } else {
+                slots[idx] = (sec, bytes)
+            }
+        }
+
+        func bytes(window: Int, nowSec: Int) -> Int {
+            let minSec = nowSec - max(0, window - 1)
+            var sum = 0
+            for slot in slots where slot.sec >= minSec && slot.sec <= nowSec {
+                sum += slot.bytes
+            }
+            return sum
+        }
+    }
+
     private let lock = NSLock()
-    private var samples: [(Date, Int)] = []
-    private var hostSamples: [String: [(Date, Int)]] = [:]
-    private var hostSeen: [String: Date] = [:]
+    private var samples = RingBuckets()
+    private var hostSamples: [String: RingBuckets] = [:]
+    private var hostSeen: [String: Double] = [:]
     private(set) var totalBytes = 0
     private var segs: [Seg] = []
 
     func add(bytes: Int, host: String) {
+        let now = Date().timeIntervalSinceReferenceDate
+        let sec = Int(now)
         lock.lock(); defer { lock.unlock() }
-        let now = Date()
         totalBytes += bytes
-        samples.append((now, bytes))
-        hostSamples[host, default: []].append((now, bytes))
+        samples.add(bytes, sec: sec)
+        hostSamples[host, default: RingBuckets()].add(bytes, sec: sec)
         hostSeen[host] = now
-        let cutoff = now.addingTimeInterval(-10)
-        if let i = samples.firstIndex(where: { $0.0 >= cutoff }), i > 0 { samples.removeFirst(i) }
-        if let i = hostSamples[host]?.firstIndex(where: { $0.0 >= cutoff }), i > 0 { hostSamples[host]?.removeFirst(i) }
     }
 
     /// Download rate per CDN host over the last `window` seconds, for hosts used in the last minute.
     func hostRates(window: Double = 2) -> [(host: String, bps: Double)] {
+        let now = Date().timeIntervalSinceReferenceDate
+        let sec = Int(now)
+        let win = max(1, Int(ceil(window)))
         lock.lock(); defer { lock.unlock() }
-        let now = Date()
-        let cutoff = now.addingTimeInterval(-window)
-        return hostSeen.filter { now.timeIntervalSince($0.value) < 60 }.keys.sorted().map { h in
-            (h, Double((hostSamples[h] ?? []).filter { $0.0 >= cutoff }.reduce(0) { $0 + $1.1 } * 8) / window)
+        return hostSeen.filter { now - $0.value < 60 }.keys.sorted().map { h in
+            let sum = hostSamples[h]?.bytes(window: win, nowSec: sec) ?? 0
+            return (h, Double(sum * 8) / max(window, 1))
         }
     }
 
@@ -717,9 +985,10 @@ final class StreamStats {
 
     /// Bits per second received over the last `window` seconds.
     func rate(window: Double = 1) -> Double {
+        let sec = Int(Date().timeIntervalSinceReferenceDate)
+        let win = max(1, Int(ceil(window)))
         lock.lock(); defer { lock.unlock() }
-        let cutoff = Date().addingTimeInterval(-window)
-        return Double(samples.filter { $0.0 >= cutoff }.reduce(0) { $0 + $1.1 } * 8) / window
+        return Double(samples.bytes(window: win, nowSec: sec) * 8) / max(window, 1)
     }
 
     var total: Int { lock.lock(); defer { lock.unlock() }; return totalBytes }

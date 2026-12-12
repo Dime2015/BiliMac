@@ -105,30 +105,38 @@ enum Proto {
 struct InteractiveOverlay: View {
     @ObservedObject var controller: PlayerController
     @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        if settings.danmakuOn, settings.showInteractive, !controller.interactions.isEmpty {
+            InteractiveTimelineLayer(controller: controller)
+        }
+    }
+}
+
+private struct InteractiveTimelineLayer: View {
+    @ObservedObject var controller: PlayerController
     @State private var dismissed: Set<Int> = []
     /// Answered cards stay up a little longer so the result can be read.
     @State private var keepUntil: [Int: Double] = [:]
 
     var body: some View {
-        if settings.danmakuOn, settings.showInteractive, !controller.interactions.isEmpty {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                GeometryReader { g in
-                    let t = controller.player.currentTime().seconds
-                    let rect = pictureRect(in: g.size)
-                    let shown = controller.interactions.filter { visible($0, at: t) }
-                    ZStack {
-                        ForEach(shown) { item in
-                            InteractiveCard(item: item, controller: controller,
-                                            onAnswer: { keepUntil[item.id] = max(t, item.time + item.duration) + 5 },
-                                            onClose: { dismissed.insert(item.id) })
-                                .fixedSize()
-                                .modifier(Place(rect: rect, x: item.x ?? 0.9, y: item.y ?? 0.8))
-                                .transition(.scale(scale: 0.92).combined(with: .opacity))
-                        }
+        ActiveTimeline(active: controller.isPlaying, interval: 0.5) {
+            GeometryReader { g in
+                let t = controller.player.currentTime().seconds
+                let rect = pictureRect(in: g.size)
+                let shown = controller.interactions.filter { visible($0, at: t) }
+                ZStack {
+                    ForEach(shown) { item in
+                        InteractiveCard(item: item, controller: controller,
+                                        onAnswer: { keepUntil[item.id] = max(t, item.time + item.duration) + 5 },
+                                        onClose: { dismissed.insert(item.id) })
+                            .fixedSize()
+                            .modifier(Place(rect: rect, x: item.x ?? 0.9, y: item.y ?? 0.8))
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }
-                    .frame(width: g.size.width, height: g.size.height)
-                    .animation(Motion.pop, value: shown.map(\.id))
                 }
+                .frame(width: g.size.width, height: g.size.height)
+                .animation(Motion.pop, value: shown.map(\.id))
             }
         }
     }

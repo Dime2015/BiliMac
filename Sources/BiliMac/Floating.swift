@@ -35,6 +35,8 @@ final class FloatingCenter: ObservableObject {
     private var entries: [FloatingItem] = []
     /// What the root layer draws: panels whose frame is known.
     @Published private(set) var items: [FloatingItem] = []
+    var containerSize: CGSize = .zero
+    var maxPanelWidth: CGFloat { containerSize.width > 0 ? max(220, containerSize.width - 24) : .infinity }
     private var publishQueued = false
 
     var isOpen: Bool { !entries.isEmpty }
@@ -114,6 +116,7 @@ private struct FloatingLayer: View {
     var body: some View {
         let items = center.items
         GeometryReader { geo in
+            let _ = { center.containerSize = geo.size }()
             ZStack(alignment: .topLeading) {
                 if !items.isEmpty {
                     // Outside clicks close panels; the anchors themselves stay clickable (toggle buttons, search field).
@@ -137,22 +140,30 @@ private struct FloatingPlaced: View {
     let item: FloatingItem
     let rect: CGRect
     let bounds: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     private let gap: CGFloat = 8
     private let margin: CGFloat = 8
 
     var body: some View {
         item.content
+            .frame(maxWidth: max(200, bounds.width - margin * 2), maxHeight: max(160, bounds.height - margin * 2))
             .fixedSize()
             .alignmentGuide(.leading) { d in -x(d.width) }
             .alignmentGuide(.top) { d in -y(d.height) }
-            .scaleEffect(shown ? 1 : 0.94, anchor: scaleAnchor)
+            .scaleEffect(shown ? 1 : (reduceMotion ? 1 : 0.94), anchor: scaleAnchor)
             .opacity(shown ? 1 : 0)
-            .onAppear { withAnimation(Motion.pop) { shown = true } }
+            .onAppear { withAnimation(reduceMotion ? .easeOut(duration: 0.12) : Motion.popover) { shown = true } }
     }
 
-    private func clampX(_ x: CGFloat, _ w: CGFloat) -> CGFloat { min(max(x, margin), bounds.width - margin - w) }
-    private func clampY(_ y: CGFloat, _ h: CGFloat) -> CGFloat { min(max(y, margin), bounds.height - margin - h) }
+    private func clampX(_ x: CGFloat, _ w: CGFloat) -> CGFloat {
+        let hi = max(margin, bounds.width - margin - w)
+        return min(max(x, margin), hi)
+    }
+    private func clampY(_ y: CGFloat, _ h: CGFloat) -> CGFloat {
+        let hi = max(margin, bounds.height - margin - h)
+        return min(max(y, margin), hi)
+    }
 
     private func x(_ w: CGFloat) -> CGFloat {
         switch item.placement {
@@ -189,9 +200,12 @@ struct MenuSurface<Content: View>: View {
     var width: CGFloat? = nil
     @ViewBuilder var content: () -> Content
     var body: some View {
+        let cap = FloatingCenter.shared.maxPanelWidth
+        let resolved = width.map { min($0, cap) }
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(4)
-            .frame(width: width, alignment: .leading)
+            .frame(width: resolved, alignment: .leading)
+            .frame(maxWidth: cap, alignment: .leading)
             .background(Theme.menu, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.text.opacity(0.07)))
             .shadow(color: Theme.shadow, radius: 24, y: 12)

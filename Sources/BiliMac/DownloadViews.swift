@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - The panel on the video page
 
@@ -43,6 +45,10 @@ struct DownloadPanel: View {
         .task {
             do {
                 let i = try await BiliAPI.shared.playInfo(bvid: bvid, cid: cid)
+                guard !i.videos.isEmpty else {
+                    self.error = L("试看片段暂不支持下载")
+                    return
+                }
                 qn = i.options.first(where: { o in o.available && i.videos.contains { $0.id == o.qn } })?.qn ?? i.videos.first?.id ?? 0
                 let opts = audioOptions(i)
                 audioKey = (opts.first { $0.key.hasPrefix("aac") } ?? opts.first)?.key ?? ""
@@ -132,10 +138,16 @@ struct DownloadPanel: View {
             field(L("格式")) {
                 VStack(alignment: .leading, spacing: 5) {
                     if content == .audio {
+                        #if os(macOS)
                         MiniSegment(options: AudioFileFormat.allCases.map { ($0, $0.label) },
                                     selection: $audioFormat, disabled: mp3 == nil ? [.mp3] : [])
                         Text(audioFormatHint(i)).font(.system(size: 11.5)).foregroundStyle(Theme.text3)
                             .fixedSize(horizontal: false, vertical: true)
+                        #else
+                        MiniSegment(options: [(.m4a, AudioFileFormat.m4a.label)], selection: .constant(AudioFileFormat.m4a))
+                        Text(audioFormatHint(i)).font(.system(size: 11.5)).foregroundStyle(Theme.text3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        #endif
                     } else {
                         MiniSegment(options: VideoFileFormat.allCases.map { ($0, $0.label) }, selection: $videoFormat)
                     }
@@ -146,8 +158,10 @@ struct DownloadPanel: View {
                     Image(systemName: "folder").foregroundStyle(Theme.text2)
                     Text(settings.downloadFolderName).font(.system(size: 13)).lineLimit(1)
                         .help((settings.downloadFolder.path as NSString).abbreviatingWithTildeInPath)
+                    #if os(macOS)
                     Button(L("更改…")) { _ = AppSettings.chooseDownloadFolder() }
                         .buttonStyle(.pressable).font(.system(size: 12.5, weight: .bold)).foregroundStyle(Theme.pink)
+                    #endif
                 }
             }
             field(L("预计大小")) {
@@ -298,11 +312,13 @@ struct DownloadsPage: View {
                         Text(L("我的")).font(.system(size: 13, weight: .bold))
                         Text(L("下载")).font(.system(size: 48, weight: .black))
                         HStack(spacing: 10) {
-                            Text(Lf("保存到 %@", (settings.downloadFolder.path as NSString).abbreviatingWithTildeInPath))
+                            Text(Platform.isIOS ? L("保存在「文件 › 我的 iPad › BiliMac」") : Lf("保存到 %@", (settings.downloadFolder.path as NSString).abbreviatingWithTildeInPath))
                                 .lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            PillButton(title: L("打开文件夹"), icon: "folder") { NSWorkspace.shared.open(settings.downloadFolder) }
+                            #if os(macOS)
+                            PillButton(title: L("打开文件夹"), icon: "folder") { Platform.openURL(settings.downloadFolder) }
                             PillButton(title: L("更改…")) { _ = AppSettings.chooseDownloadFolder() }
+                            #endif
                             if center.tasks.contains(where: { !$0.isActive }) {
                                 PillButton(title: L("清除已结束")) { center.clearFinished() }
                             }
@@ -352,8 +368,12 @@ private struct DownloadRow: View {
         .onHover { hover = $0 }
         .contextMenu {
             if case .done(let url) = task.state {
-                Button(L("打开")) { NSWorkspace.shared.open(url) }
-                Button(L("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                #if os(macOS)
+                Button(L("打开")) { Platform.openURL(url) }
+                Button(L("在访达中显示")) { Platform.revealFile(url) }
+                #else
+                ShareLink(item: url) { Label(L("分享 / 存储"), systemImage: "square.and.arrow.up") }
+                #endif
             }
             Button(L("打开视频页")) { AppModel.shared.open(VideoCard(bvid: task.job.bvid, title: task.job.title, cover: task.job.cover, owner: task.job.owner)) }
             Button(task.isActive ? L("取消并移除") : L("从列表移除")) { DownloadCenter.shared.remove(task) }
@@ -392,8 +412,17 @@ private struct DownloadRow: View {
         HStack(spacing: 6) {
             switch task.state {
             case .done(let url):
-                IconButton(icon: "play.fill", help: L("打开")) { NSWorkspace.shared.open(url) }
-                IconButton(icon: "magnifyingglass", help: L("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                #if os(macOS)
+                IconButton(icon: "play.fill", help: L("打开")) { Platform.openURL(url) }
+                IconButton(icon: "magnifyingglass", help: L("在访达中显示")) { Platform.revealFile(url) }
+                #else
+                ShareLink(item: url) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .bold))
+                        .frame(width: 40, height: 40)
+                        .background(Theme.chip, in: Circle())
+                }
+                .buttonStyle(.pressable)
+                #endif
             case .failed, .cancelled:
                 IconButton(icon: "arrow.clockwise", help: L("重试")) { DownloadCenter.shared.retry(task) }
                 IconButton(icon: "xmark", help: L("从列表移除")) { DownloadCenter.shared.remove(task) }

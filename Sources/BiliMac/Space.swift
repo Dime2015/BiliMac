@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// UP 主主页, laid out like the website's space: header, then 主页 · 动态 · 投稿 · 合集和系列 tabs and a search
@@ -122,10 +121,21 @@ struct SpacePage: View {
     private var app: AppModel { AppModel.shared }
     let mid: Int
     @StateObject private var model: SpaceModel
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
 
     init(mid: Int) {
         self.mid = mid
         _model = StateObject(wrappedValue: SpaceModel(mid: mid))
+    }
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
     }
 
     var body: some View {
@@ -137,7 +147,7 @@ struct SpacePage: View {
                         SpaceTabBar(model: model).id("tabs")
                         content
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, pagePadH)
                     .padding(.top, 6)
                     .padding(.bottom, 28)
                 }
@@ -167,7 +177,7 @@ struct SpacePage: View {
                     }
                     ShelfGrid(list: app.list(for: "space:\(mid):\(model.order)"), emptyText: L("这位 UP 主还没有投稿"))
                         .id(model.order)
-                        .padding(.horizontal, -10)
+                        .padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
             case .collections:
                 if model.collectionsLoaded && model.collections.isEmpty {
@@ -191,19 +201,38 @@ private struct SpaceTabBar: View {
     @ObservedObject var model: SpaceModel
     @Namespace private var ns
     @FocusState private var searchFocused: Bool
+    @State private var width: CGFloat = 900
 
     var body: some View {
+        let stacked = width < 720
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 30) {
-                tab(.home, icon: "house.fill", L("主页"), color: Color(hex: 0x4CB45C))
-                tab(.dynamics, icon: "fanblades.fill", L("动态"), color: Theme.pink)
-                tab(.videos, icon: "play.tv.fill", L("投稿"), count: model.info.map { tabCount($0.archives) }, color: Theme.blue)
-                tab(.collections, icon: "square.stack.3d.up.fill", L("合集和系列"),
-                    count: model.collections.isEmpty ? nil : tabCount(model.collections.count), color: Theme.blue)
-                Spacer(minLength: 16)
-                searchBox.padding(.bottom, 13)
+            if stacked {
+                VStack(alignment: .leading, spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        tabsRow
+                    }
+                    searchBox(fullWidth: true)
+                        .padding(.bottom, 12)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 30) {
+                    tabsRow
+                    Spacer(minLength: 16)
+                    searchBox(fullWidth: false).padding(.bottom, 13)
+                }
             }
             Rectangle().fill(Theme.line.opacity(0.55)).frame(height: 1)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var tabsRow: some View {
+        HStack(alignment: .center, spacing: 24) {
+            tab(.home, icon: "house.fill", L("主页"), color: Color(hex: 0x4CB45C))
+            tab(.dynamics, icon: "fanblades.fill", L("动态"), color: Theme.pink)
+            tab(.videos, icon: "play.tv.fill", L("投稿"), count: model.info.map { tabCount($0.archives) }, color: Theme.blue)
+            tab(.collections, icon: "square.stack.3d.up.fill", L("合集和系列"),
+                count: model.collections.isEmpty ? nil : tabCount(model.collections.count), color: Theme.blue)
         }
     }
 
@@ -232,7 +261,7 @@ private struct SpaceTabBar: View {
         .buttonStyle(.pressable)
     }
 
-    private var searchBox: some View {
+    private func searchBox(fullWidth: Bool) -> some View {
         HStack(spacing: 6) {
             TextField(L("搜索视频、动态"), text: $model.query)
                 .textFieldStyle(.plain)
@@ -242,18 +271,21 @@ private struct SpaceTabBar: View {
             if !model.query.isEmpty || model.searchTerm != nil {
                 Button { model.clearSearch() } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.text3)
+                        .touchHitTarget(36)
                 }
                 .buttonStyle(.pressable)
                 .help(L("清除搜索"))
             }
             Button { model.search() } label: {
                 Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+                    .touchHitTarget(36)
             }
             .buttonStyle(.pressable)
             .help(L("搜索"))
         }
         .padding(.horizontal, 12)
-        .frame(width: 260, height: 36)
+        .frame(maxWidth: fullWidth ? .infinity : 260, minHeight: 36, maxHeight: 36)
+        .frame(minWidth: fullWidth ? nil : 200)
         .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(searchFocused ? Theme.pink.opacity(0.7) : Theme.line.opacity(0.5), lineWidth: 1))
@@ -267,14 +299,21 @@ private struct SpaceOverview: View {
     @ObservedObject var model: SpaceModel
     @ObservedObject var latest: PagedList
     @State private var columns = 4
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    private var effectiveColumns: Int { tier == .landscape ? 3 : (tier == .narrow ? 1 : 2) }
+    #else
+    private var effectiveColumns: Int { columns }
+    #endif
 
     var body: some View {
+        let cols = effectiveColumns
         VStack(alignment: .leading, spacing: 30) {
             if let top = model.topVideo {
                 section(L("置顶视频")) { TopVideoCard(card: top) }
             }
             section(L("最新视频"), more: .videos) {
-                let items = Array(latest.items.prefix(columns * 2))
+                let items = Array(latest.items.prefix(cols * 2))
                 if items.isEmpty {
                     if let e = latest.error {
                         EmptyNote(text: e)
@@ -284,6 +323,15 @@ private struct SpaceOverview: View {
                         HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }.padding(.vertical, 20)
                     }
                 } else {
+                    #if os(iOS)
+                    let gap: CGFloat = cols >= 3 ? 18 : 16
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: cols), alignment: .leading, spacing: 20) {
+                        ForEach(items) { card in
+                            ShelfCard(card: card)
+                                .contextMenu { CardMenu(card: card) }
+                        }
+                    }
+                    #else
                     LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
                         ForEach(items) { card in
                             Button { app.open(card) } label: { ShelfCard(card: card) }
@@ -292,16 +340,17 @@ private struct SpaceOverview: View {
                         }
                     }
                     .padding(.horizontal, -10)
+                    #endif
                 }
             }
             if !model.collections.isEmpty {
                 section(L("合集和系列"), count: model.collections.count, more: .collections) {
-                    CollectionGrid(collections: Array(model.collections.prefix(columns)), columns: columns)
+                    CollectionGrid(collections: Array(model.collections.prefix(cols)), columns: cols)
                 }
             }
         }
         // Whole rows only: as many cards as the adaptive grid on 投稿 fits in a row (min 214pt + 8pt gaps).
-        .onGeometryChange(for: Int.self) { max(1, Int(($0.size.width + 20 + 8) / 222)) } action: { columns = $0 }
+        .onGeometryChange(for: Int.self) { max(1, Int(($0.size.width + 20 + 8) / (Platform.isIOS ? 180 : 222))) } action: { columns = $0 }
         .task { if latest.isEmptyAndIdle { await latest.loadMore() } }
     }
 
@@ -335,29 +384,29 @@ private struct SpaceOverview: View {
 private struct TopVideoCard: View {
     let card: VideoCard
     @State private var hover = false
+    @State private var compact = false
 
     var body: some View {
         Button { AppModel.shared.open(card) } label: {
-            HStack(alignment: .top, spacing: 18) {
-                Cover(url: card.cover, width: 720, radius: 8)
-                    .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration, radius: 2) }
-                    .frame(width: 360)
-                    .shadow(color: Theme.shadow.opacity(hover ? 1 : 0), radius: hover ? 16 : 0, y: hover ? 10 : 0)
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(L("置顶"), systemImage: "pin.fill")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(Theme.onPink)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Theme.pink, in: RoundedRectangle(cornerRadius: 4))
-                    Text(card.title)
-                        .font(.system(size: 20, weight: .bold))
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                        .foregroundStyle(Theme.text)
-                    Text(meta).font(.system(size: 13)).foregroundStyle(Theme.meta)
+            Group {
+                if compact {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Cover(url: card.cover, width: 720, radius: 8)
+                            .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration, radius: 2) }
+                            .frame(maxWidth: .infinity)
+                        infoBlock
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 18) {
+                        Cover(url: card.cover, width: 720, radius: 8)
+                            .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration, radius: 2) }
+                            .frame(width: 360)
+                            .shadow(color: Theme.shadow.opacity(hover ? 1 : 0), radius: hover ? 16 : 0, y: hover ? 10 : 0)
+                        infoBlock
+                            .padding(.top, 4)
+                        Spacer(minLength: 0)
+                    }
                 }
-                .padding(.top, 4)
-                Spacer(minLength: 0)
             }
             .padding(10)
             .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -366,7 +415,24 @@ private struct TopVideoCard: View {
         .buttonStyle(.pressableCard)
         .contextMenu { CardMenu(card: card) }
         .cardHover($hover)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 600 } action: { compact = $0 }
         .padding(.horizontal, -10)
+    }
+
+    private var infoBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(L("置顶"), systemImage: "pin.fill")
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(Theme.onPink)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Theme.pink, in: RoundedRectangle(cornerRadius: 4))
+            Text(card.title)
+                .font(.system(size: compact ? 17 : 20, weight: .bold))
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(Theme.text)
+            Text(meta).font(.system(size: 13)).foregroundStyle(Theme.meta)
+        }
     }
 
     private var meta: String {
@@ -397,8 +463,21 @@ private struct CollectionGrid: View {
     let collections: [SpaceCollection]
     /// Fixed column count (主页 shows exactly one row); nil fits as many as the width allows.
     var columns: Int? = nil
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        let cols = columns ?? (tier == .landscape ? 3 : (tier == .narrow ? 1 : 2))
+        let gap: CGFloat = cols >= 3 ? 18 : 16
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: cols), alignment: .leading, spacing: 18) {
+            ForEach(collections) { c in
+                Button { app.open(c) } label: { CollectionCard(collection: c) }
+                    .buttonStyle(.pressableCard)
+            }
+        }
+        #else
         let grid = columns.map { Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: $0) }
             ?? [GridItem(.adaptive(minimum: 214, maximum: 330), spacing: 8, alignment: .top)]
         LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
@@ -408,6 +487,7 @@ private struct CollectionGrid: View {
             }
         }
         .padding(.horizontal, -10)
+        #endif
     }
 }
 
@@ -420,11 +500,11 @@ private struct CollectionCard: View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .top) {
                 // Two cards peeking out above the cover say "a set of videos".
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.text.opacity(0.08))
+                RoundedRectangle(cornerRadius: Platform.isIOS ? 10 : 6, style: .continuous).fill(Theme.text.opacity(0.08))
                     .padding(.horizontal, 16).offset(y: -8)
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.text.opacity(0.14))
+                RoundedRectangle(cornerRadius: Platform.isIOS ? 10 : 6, style: .continuous).fill(Theme.text.opacity(0.14))
                     .padding(.horizontal, 8).offset(y: -4)
-                Cover(url: collection.cover, width: 560)
+                Cover(url: collection.cover, width: 560, radius: Platform.isIOS ? 14 : 6)
                     .overlay(alignment: .bottomTrailing) {
                         Label(String(collection.total), systemImage: "list.bullet")
                             .font(.system(size: 11, weight: .semibold))
@@ -438,14 +518,14 @@ private struct CollectionCard: View {
             .shadow(color: Theme.shadow.opacity(hover ? 1 : 0), radius: hover ? 16 : 0, y: hover ? 10 : 0)
             .offset(y: hover ? -3 : 0)
             Text(collection.name)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: Platform.isIOS ? 15 : 14, weight: .bold))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             Text(Lf("%@ · %@ 个视频", collection.kind == .season ? L("合集") : L("系列"), "\(collection.total)"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.meta)
         }
-        .padding(10)
+        .padding(Platform.isIOS ? 0 : 10)
         .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
         .cardHover($hover)
@@ -479,7 +559,7 @@ private struct SpaceSearchResults: View {
                 switch model.searchKind {
                 case .videos:
                     ShelfGrid(list: videos, emptyText: L("没有找到相关视频"))
-                        .padding(.horizontal, -10)
+                        .padding(.horizontal, Platform.isIOS ? 0 : -10)
                 case .dynamics:
                     DynamicList(feed: dyn, emptyText: L("没有找到相关动态"))
                 }
@@ -698,8 +778,8 @@ final class DynamicFeed: ObservableObject {
         loading = true
         do {
             let r = try await fetch(cursor)
-            let seen = Set(items.map(\.id))
-            items += r.items.filter { !seen.contains($0.id) }
+            var seen = Set(items.map(\.id))
+            items += r.items.filter { seen.insert($0.id).inserted }
             cursor = r.next
             exhausted = !r.more
             error = nil
@@ -760,8 +840,9 @@ private struct DynamicCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.pink, lineWidth: 1))
                 }
                 Spacer()
-                Button { NSWorkspace.shared.open(item.url) } label: {
+                Button { Platform.openURL(item.url) } label: {
                     Image(systemName: "safari").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text3)
+                        .touchHitTarget(40)
                 }
                 .buttonStyle(.pressable)
                 .help(L("在浏览器中打开"))
@@ -823,7 +904,7 @@ private struct DynamicBody: View {
                 HStack(spacing: 6) {
                     Image(systemName: "rectangle.dashed")
                     Text(L("暂不支持显示这类动态"))
-                    Button(L("在浏览器中查看")) { NSWorkspace.shared.open(item.url) }
+                    Button(L("在浏览器中查看")) { Platform.openURL(item.url) }
                         .buttonStyle(.pressable)
                         .foregroundStyle(Theme.blue)
                 }
@@ -846,13 +927,15 @@ private struct DynamicBody: View {
 private struct DynamicVideo: View {
     let card: VideoCard
     @State private var hover = false
+    @State private var cardWidth: CGFloat = 600
 
     var body: some View {
+        let thumbW = cardWidth < 460 ? max(120, cardWidth * 0.4) : 236
         Button { AppModel.shared.open(card) } label: {
             HStack(alignment: .top, spacing: 14) {
                 Cover(url: card.cover, width: 480)
                     .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration) }
-                    .frame(width: 236)
+                    .frame(width: thumbW)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(card.title)
                         .font(.system(size: 14.5, weight: .bold))
@@ -876,6 +959,7 @@ private struct DynamicVideo: View {
         .buttonStyle(.pressableCard)
         .contextMenu { CardMenu(card: card) }
         .onHover { hover = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
     }
 }
 
@@ -891,11 +975,15 @@ private struct DynamicPics: View {
                 .frame(maxWidth: ratio >= 1 ? 420 : 300, alignment: .leading)
         } else {
             let cols = pics.count == 2 || pics.count == 4 ? 2 : 3
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 6), count: cols), alignment: .leading, spacing: 6) {
+            let maxW = CGFloat(cols) * 132 + CGFloat(max(cols - 1, 0)) * 6
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 60, maximum: 132), spacing: 6), count: cols),
+                      alignment: .leading, spacing: 6) {
                 ForEach(Array(pics.prefix(9).enumerated()), id: \.offset) { _, p in
-                    tile(p, width: 264).frame(width: 132, height: 132)
+                    tile(p, width: 264)
+                        .aspectRatio(1, contentMode: .fill)
                 }
             }
+            .frame(maxWidth: maxW, alignment: .leading)
         }
     }
 
@@ -904,7 +992,7 @@ private struct DynamicPics: View {
             .overlay(RemoteImage(url: thumb(p.url, width)))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture { NSWorkspace.shared.open(p.url) }
+            .onTapGesture { Platform.openURL(p.url) }
             .hoverCursor()
     }
 
@@ -926,12 +1014,12 @@ private struct SpaceHeader: View {
                 .overlay(RemoteImage(url: i?.banner))
                 .background(model.tint)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            HStack(alignment: .top, spacing: 20) {
+            HStack(alignment: .top, spacing: Platform.isIOS ? 14 : 20) {
                 // Only the avatar rises into the banner; name and buttons sit below it.
-                Avatar(url: i?.face, size: 108)
-                    .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 4))
+                Avatar(url: i?.face, size: Platform.isIOS ? 76 : 108)
+                    .overlay(Circle().strokeBorder(Theme.panel, lineWidth: Platform.isIOS ? 3 : 4))
                     .shadow(color: Theme.shadow, radius: 14, y: 6)
-                    .padding(.top, -66)
+                    .padding(.top, Platform.isIOS ? -44 : -66)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let o = i?.official {
@@ -950,7 +1038,7 @@ private struct SpaceHeader: View {
                     .font(.system(size: 13, weight: .bold))
                     HStack(spacing: 12) {
                         Text(i?.name ?? " ")
-                            .font(.system(size: 40, weight: .black))
+                            .font(.system(size: Platform.isIOS ? 28 : 40, weight: .black))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         LiveBadge(uid: model.mid, large: true)
@@ -966,10 +1054,10 @@ private struct SpaceHeader: View {
                 SpaceMoreButton(mid: model.mid)
                 .padding(.top, 11)
             }
-            .padding(.leading, 20)
+            .padding(.leading, Platform.isIOS ? 8 : 20)
 
             if let i {
-                HStack(spacing: 28) {
+                FlowLayout(spacing: Platform.isIOS ? 20 : 28) {
                     stat(i.fans, L("粉丝"))
                     stat(i.followingCount, L("关注"))
                     stat(i.likes, L("获赞"))
@@ -1013,13 +1101,12 @@ private struct SpaceMoreButton: View {
                 MenuSurface(width: 220) {
                     MenuRow(title: L("复制主页链接"), icon: "link") {
                         open = false
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        Platform.copyString(url.absoluteString)
                         AppModel.shared.notify(L("已复制链接"))
                     }
                     MenuRow(title: L("在浏览器中打开"), icon: "safari") {
                         open = false
-                        NSWorkspace.shared.open(url)
+                        Platform.openURL(url)
                     }
                 }
             }

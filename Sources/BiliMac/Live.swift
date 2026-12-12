@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import AVFoundation
 import Compression
 import SwiftUI
@@ -316,6 +318,10 @@ final class LiveController: ObservableObject {
     @Published private(set) var watched = ""
     @Published private(set) var following: Bool?
     @Published private(set) var moreRooms: [LiveRoomCard] = []
+    #if os(iOS)
+    @Published private(set) var isExternalPlaybackActive = false
+    #endif
+    var qualityLabel: String { stream?.qualities.first { $0.qn == stream?.qn }?.name ?? "" }
     /// Scrolling danmaku over the picture (not published: only its canvas redraws).
     let danmakuLayer = LiveDanmakuLayer()
     /// Chat lines arrive in bursts; they reach the list a few times a second, not one page update each.
@@ -332,10 +338,25 @@ final class LiveController: ObservableObject {
         return (r.start + r.duration - item.currentTime()).seconds
     }
     private var rateObs: NSKeyValueObservation?
+    #if os(iOS)
+    private var extObs: NSKeyValueObservation?
+    #endif
 
     init(roomId: Int) {
         self.roomId = roomId
         player.volume = AppSettings.shared.volume
+        #if os(iOS)
+        ExternalDisplayManager.shared.configure(player: player)
+        isExternalPlaybackActive = player.isExternalPlaybackActive
+        extObs = player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] p, _ in
+            let active = p.isExternalPlaybackActive
+            Task { @MainActor in
+                self?.isExternalPlaybackActive = active
+                ExternalDisplayManager.shared.syncExternalPlaybackState(from: p)
+                KeepAwake.shared.settingChanged()
+            }
+        }
+        #endif
         rateObs = player.observe(\.timeControlStatus) { [weak self] p, _ in
             let on = p.timeControlStatus == .playing
             let active = p.timeControlStatus != .paused
@@ -343,6 +364,13 @@ final class LiveController: ObservableObject {
                 guard let self else { return }
                 self.playing = on
                 KeepAwake.shared.set(self, playing: active)
+                #if os(iOS)
+                if on {
+                    ExternalDisplayManager.shared.activeLive = self
+                    AudioSessionManager.shared.configureAndActivate()
+                }
+                self.syncNowPlaying()
+                #endif
             }
         }
     }
@@ -404,17 +432,30 @@ final class LiveController: ObservableObject {
             }
         }
         player.replaceCurrentItem(with: item)
+        #if os(iOS)
+        AudioSessionManager.shared.configureAndActivate()
+        ExternalDisplayManager.shared.activeLive = self
+        if ExternalDisplayManager.shared.isDedicatedExternalActive {
+            ExternalDisplayManager.shared.showCinemaRemote = true
+        }
+        #endif
         player.play()
+        #if os(iOS)
+        syncNowPlaying()
+        #endif
         error = nil
         statsTask?.cancel()
-        statsTask = Task { [weak self] in
-            // Every 10 s: what the stream and the decoder are doing (for "the picture stutters" reports).
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(10))
-                guard let self, let e = self.player.currentItem?.accessLog()?.events.last else { continue }
-                log(String(format: "live %d: %@ %.1f Mbps (link %.1f) dropped %d stalls %d buffer %.1fs status %d",
-                           self.roomId, self.stream?.codec ?? "", e.indicatedBitrate / 1e6, e.observedBitrate / 1e6,
-                           e.numberOfDroppedVideoFrames, e.numberOfStalls, self.bufferAhead, self.player.timeControlStatus.rawValue))
+        statsTask = nil
+        if ProcessInfo.processInfo.environment["BILIMAC_LOGLIVE"] != nil {
+            statsTask = Task { [weak self] in
+                // Every 10 s: what the stream and the decoder are doing (for "the picture stutters" reports).
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard let self, let e = self.player.currentItem?.accessLog()?.events.last else { continue }
+                    log(String(format: "live %d: %@ %.1f Mbps (link %.1f) dropped %d stalls %d buffer %.1fs status %d",
+                               self.roomId, self.stream?.codec ?? "", e.indicatedBitrate / 1e6, e.observedBitrate / 1e6,
+                               e.numberOfDroppedVideoFrames, e.numberOfStalls, self.bufferAhead, self.player.timeControlStatus.rawValue))
+                }
             }
         }
     }
@@ -436,12 +477,48 @@ final class LiveController: ObservableObject {
 
     func togglePlay() {
         if player.timeControlStatus == .paused {
-            // Back to the live edge, not where it stopped.
-            if let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end { player.seek(to: end) }
-            player.play()
+            playFromRemote()
         } else {
-            player.pause()
+            pauseFromRemote()
         }
+    }
+
+    func playFromRemote() {
+        #if os(iOS)
+        AudioSessionManager.shared.configureAndActivate()
+        ExternalDisplayManager.shared.activeLive = self
+        if ExternalDisplayManager.shared.isDedicatedExternalActive {
+            ExternalDisplayManager.shared.showCinemaRemote = true
+        }
+        #endif
+        // Back to the live edge, not where it stopped.
+        if let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end { player.seek(to: end) }
+        player.play()
+        #if os(iOS)
+        syncNowPlaying()
+        #endif
+    }
+
+    func pauseFromRemote() {
+        player.pause()
+        #if os(iOS)
+        syncNowPlaying()
+        #endif
+    }
+
+    private func syncNowPlaying() {
+        #if os(iOS)
+        guard let i = info else { return }
+        NowPlayingManager.shared.update(
+            title: i.title,
+            artist: i.uname,
+            duration: 0,
+            elapsed: 0,
+            rate: player.timeControlStatus == .playing ? 1 : 0,
+            artworkURL: i.cover ?? i.face,
+            isLive: true
+        )
+        #endif
     }
 
     func toggleFollow() {
@@ -458,8 +535,15 @@ final class LiveController: ObservableObject {
     }
 
     func setVolume(_ v: Float) {
-        player.volume = v
-        AppSettings.shared.volume = v
+        player.volume = min(max(v, 0), 1)
+        player.isMuted = false
+        AppSettings.shared.volume = player.volume
+        objectWillChange.send()
+    }
+
+    func toggleMute() {
+        player.isMuted.toggle()
+        objectWillChange.send()
     }
 
     func stop() {
@@ -468,6 +552,12 @@ final class LiveController: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         KeepAwake.shared.set(self, playing: false)
+        #if os(iOS)
+        if ExternalDisplayManager.shared.activeLive === self {
+            ExternalDisplayManager.shared.activeLive = nil
+        }
+        NowPlayingManager.shared.clear()
+        #endif
     }
 
     func send(_ text: String) async -> Bool {
@@ -484,8 +574,23 @@ final class LiveController: ObservableObject {
 // MARK: - Page
 
 struct LivePage: View {
+    private enum CompactTab: String, CaseIterable {
+        case chat = "弹幕"
+        case info = "简介"
+        case more = "更多"
+    }
+
     @StateObject private var live: LiveController
     @ObservedObject private var settings = AppSettings.shared
+    #if os(iOS)
+    @ObservedObject private var pip = PiPManager.shared
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @Environment(\.openWindow) private var openWindow
+    @State private var showControls = true
+    @State private var hideControlsTask: Task<Void, Never>?
+    @State private var fullScreen = false
+    #endif
+    @State private var compactTab: CompactTab = .chat
     @State private var hover = false
     @State private var lastMove = Date()
     @State private var draft = ""
@@ -494,42 +599,153 @@ struct LivePage: View {
     init(roomId: Int) { _live = StateObject(wrappedValue: LiveController(roomId: roomId)) }
 
     var body: some View {
-        // Not an HStack: every chat message measured the player column again (and the chat on every change there).
-        SideBySide(panelWidth: 320) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    player
-                    if let i = live.info {
-                        header(i)
-                        details(i)
+        GeometryReader { g in
+            let wide = g.size.width >= 820
+            let panelWidth: CGFloat = Platform.isIOS ? 300 : 320
+            Group {
+                if wide {
+                    // Not an HStack: every chat message measured the player column again (and the chat on every change there).
+                    SideBySide(panelWidth: panelWidth) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                inlinePlayer
+                                if let i = live.info {
+                                    header(i)
+                                    details(i)
+                                }
+                                if !live.moreRooms.isEmpty {
+                                    Text(Lf("更多「%@」直播", live.info?.areaName ?? "")).font(.system(size: 17, weight: .bold)).padding(.top, 6)
+                                    LiveGrid(rooms: live.moreRooms)
+                                }
+                            }
+                            .padding(16)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
+                        chatPanel
+                            .frame(width: panelWidth)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
                     }
-                    if !live.moreRooms.isEmpty {
-                        Text(Lf("更多「%@」直播", live.info?.areaName ?? "")).font(.system(size: 17, weight: .bold)).padding(.top, 6)
-                        LiveGrid(rooms: live.moreRooms)
+                } else {
+                    VStack(spacing: 10) {
+                        inlinePlayer
+                        if let i = live.info {
+                            header(i)
+                                .padding(.horizontal, 12)
+                        }
+                        SlidingChips(options: CompactTab.allCases.map { ($0, L($0.rawValue)) }, selection: $compactTab)
+                            .padding(.horizontal, 12)
+                        Group {
+                            switch compactTab {
+                            case .chat:
+                                chatPanel
+                            case .info:
+                                ScrollView {
+                                    if let i = live.info {
+                                        details(i).padding(14)
+                                    }
+                                }
+                            case .more:
+                                ScrollView {
+                                    if !live.moreRooms.isEmpty {
+                                        LiveGrid(rooms: live.moreRooms).padding(14)
+                                    } else {
+                                        Text(L("暂无推荐直播"))
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(Theme.text3)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(32)
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
                     }
                 }
-                .padding(16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            chatPanel
-                .frame(width: 320)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .task {
             app.nowPlaying?.pause()
             await live.start()
+            #if os(iOS)
+            scheduleControlsHide()
+            #endif
         }
         .onDisappear { live.stop() }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $fullScreen) {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                player(inFullScreen: true)
+            }
+            .environment(\.colorScheme, .dark)
+        }
+        #endif
     }
 
-    private var player: some View {
-        ZStack {
+    @ViewBuilder private var inlinePlayer: some View {
+        #if os(iOS)
+        if fullScreen {
             Color.black
-            VideoLayer(player: live.player)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            player(inFullScreen: false)
+        }
+        #else
+        player(inFullScreen: false)
+        #endif
+    }
+
+    private func toggleControlsIOS() {
+        #if os(iOS)
+        withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }
+        if showControls { scheduleControlsHide() } else { hideControlsTask?.cancel() }
+        #endif
+    }
+
+    private func scheduleControlsHide() {
+        #if os(iOS)
+        hideControlsTask?.cancel()
+        hideControlsTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, live.playing else { return }
+            withAnimation(.easeOut(duration: 0.25)) { showControls = false }
+        }
+        #endif
+    }
+
+    private func player(inFullScreen: Bool) -> some View {
+        #if os(iOS)
+        let visible = showControls
+        #else
+        let visible = hover
+        #endif
+        return ZStack {
+            Color.black
+            #if os(iOS)
+            let externalActive = live.isExternalPlaybackActive || extDisplay.isDedicatedExternalActive
+            if externalActive {
+                Color.black
+            } else {
+                VideoLayer(player: live.player, enablesPiP: true)
+            }
+            if settings.danmakuOn && !extDisplay.isDedicatedExternalActive {
+                LiveDanmakuCanvas(layer: live.danmakuLayer)
+            }
+            PictureClickLayer(onDoubleClick: { fullScreen.toggle() }) {
+                toggleControlsIOS()
+            }
+            if externalActive {
+                ExternalPlaybackOverlay(qualityText: live.qualityLabel)
+            }
+            #else
+            VideoLayer(player: live.player, enablesPiP: true)
             if settings.danmakuOn { LiveDanmakuCanvas(layer: live.danmakuLayer) }
             // Under the controls, not on the whole player: see PictureClickLayer.
             PictureClickLayer(onDoubleClick: { NSApp.keyWindow?.toggleFullScreen(nil) })
+            #endif
             if let e = live.error {
                 VStack(spacing: 10) {
                     if let c = live.info?.cover {
@@ -541,10 +757,13 @@ struct LivePage: View {
             } else if live.stream == nil {
                 ProgressView().controlSize(.large).tint(.white)
             }
-            controls.opacity(hover ? 1 : 0).animation(.easeOut(duration: 0.2), value: hover)
+            controls(inFullScreen: inFullScreen)
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .animation(.easeOut(duration: 0.2), value: visible)
         }
         .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: inFullScreen ? 0 : 10, style: .continuous))
         .onContinuousHover { phase in
             switch phase {
             case .active: hover = true; lastMove = Date()
@@ -554,7 +773,7 @@ struct LivePage: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private var controls: some View {
+    private func controls(inFullScreen: Bool) -> some View {
         VStack {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
@@ -569,7 +788,9 @@ struct LivePage: View {
             Spacer()
             HStack(spacing: 10) {
                 Button { live.togglePlay() } label: {
-                    Image(systemName: live.playing ? "pause.fill" : "play.fill").font(.system(size: 16)).frame(width: 30, height: 30)
+                    Image(systemName: live.playing ? "pause.fill" : "play.fill").font(.system(size: 16))
+                        .frame(width: 30, height: 30)
+                        .touchHitTarget(44)
                 }
                 .buttonStyle(.pressable)
                 .help(live.playing ? L("暂停") : L("回到直播"))
@@ -583,15 +804,63 @@ struct LivePage: View {
                         }
                     } label: {
                         Text(s.qualities.first { $0.qn == s.qn }?.name ?? L("画质")).font(.system(size: 12.5, weight: .bold))
+                            .touchHitTarget(44)
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }
                 Button { settings.danmakuOn.toggle() } label: {
                     Image(systemName: settings.danmakuOn ? "text.bubble.fill" : "text.bubble").font(.system(size: 15))
                         .foregroundStyle(settings.danmakuOn ? Theme.pink : .white)
+                        .touchHitTarget(44)
                 }
                 .buttonStyle(.pressable)
                 .help(L("弹幕 D"))
+                #if os(iOS)
+                Button {
+                    if extDisplay.hasDedicatedExternalCapability {
+                        if extDisplay.externalOutputPausedByUser {
+                            extDisplay.externalOutputPausedByUser = false
+                            extDisplay.syncExternalSceneVisibility()
+                            extDisplay.applySettingToAllPlayers()
+                            if extDisplay.isDedicatedExternalActive {
+                                extDisplay.showCinemaRemote = true
+                            }
+                        } else if extDisplay.isDedicatedExternalActive {
+                            extDisplay.showCinemaRemote = true
+                        } else {
+                            extDisplay.externalOutputPausedByUser = false
+                            extDisplay.syncExternalSceneVisibility()
+                            extDisplay.applySettingToAllPlayers()
+                        }
+                    } else {
+                        openWindow(id: "external-player")
+                    }
+                } label: {
+                    Image(systemName: "tv.and.mediabox").font(.system(size: 15))
+                        .foregroundStyle(extDisplay.isDedicatedExternalActive ? Theme.pink : .white)
+                        .touchHitTarget(44)
+                }
+                .buttonStyle(.pressable)
+                .help(L("外接屏独立窗口"))
+                AirPlayRouteButton()
+                    .frame(width: 36, height: 44)
+                if pip.isPossible {
+                    Button { PiPManager.shared.toggle() } label: {
+                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter").font(.system(size: 15))
+                            .foregroundStyle(pip.isActive ? Theme.pink : .white)
+                            .touchHitTarget(44)
+                    }
+                    .buttonStyle(.pressable)
+                    .help(L("画中画"))
+                }
+                Button { fullScreen.toggle() } label: {
+                    Image(systemName: inFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 14))
+                        .touchHitTarget(44)
+                }
+                .buttonStyle(.pressable)
+                .help(inFullScreen ? L("退出全屏") : L("全屏"))
+                #else
                 Image(systemName: live.player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 13))
                 ThinSlider(value: Binding(get: { Double(live.player.volume) }, set: { live.setVolume(Float($0)) })).frame(width: 80)
                 Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: {
@@ -599,9 +868,10 @@ struct LivePage: View {
                 }
                 .buttonStyle(.pressable)
                 .help(L("屏幕全屏 F"))
+                #endif
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 14).padding(.vertical, Platform.isIOS ? 4 : 10)
             .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
         }
         .foregroundStyle(.white)
@@ -609,13 +879,13 @@ struct LivePage: View {
 
     private func header(_ i: LiveRoomInfo) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Button { app.go(.space(i.uid)) } label: { Avatar(url: i.face, size: 52) }
+            Button { app.go(.space(i.uid)) } label: { Avatar(url: i.face, size: Platform.isIOS ? 44 : 52) }
                 .buttonStyle(.pressable)
                 .help(L("查看 UP 主主页"))
             VStack(alignment: .leading, spacing: 5) {
-                Text(i.title).font(.system(size: 19, weight: .bold)).lineLimit(2)
+                Text(i.title).font(.system(size: Platform.isIOS ? 16 : 19, weight: .bold)).lineLimit(2)
                 HStack(spacing: 0) {
-                    OwnerLink(name: i.uname, mid: i.uid, font: .system(size: 13.5, weight: .semibold), color: Theme.text2)
+                    OwnerLink(name: i.uname, mid: i.uid, font: .system(size: 13.5, weight: .semibold), color: Theme.text2, allowTapOnIOS: true)
                     Text([i.area, live.watched, i.started.map { Lf("开播 %@", liveSince($0)) } ?? ""]
                         .filter { !$0.isEmpty }.map { " · " + $0 }.joined())
                         .font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
@@ -632,9 +902,10 @@ struct LivePage: View {
                 .background(live.following == true ? Theme.chip : Theme.primary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.pressable)
-            Button { NSWorkspace.shared.open(URL(string: "https://live.bilibili.com/\(i.roomId)")!) } label: {
+            Button { Platform.openURL(URL(string: "https://live.bilibili.com/\(i.roomId)")!) } label: {
                 Image(systemName: "safari").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
                     .frame(width: 32, height: 32).background(Theme.chip, in: Circle())
+                    .touchHitTarget(44)
             }
             .buttonStyle(.pressable)
             .help(L("在浏览器中打开"))
@@ -644,7 +915,7 @@ struct LivePage: View {
     /// Tags, the streamer's notice, the room description and verification, as cards.
     @ViewBuilder private func details(_ i: LiveRoomInfo) -> some View {
         if !i.tags.isEmpty {
-            HStack(spacing: 6) {
+            FlowLayout(spacing: 6) {
                 ForEach(i.tags, id: \.self) { t in
                     Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text2)
                         .padding(.horizontal, 10).frame(height: 26).background(Theme.chip, in: Capsule())
@@ -653,7 +924,7 @@ struct LivePage: View {
         }
         let cards = [(L("主播公告"), i.notice), (L("房间简介"), i.about), (L("认证"), i.official)].filter { !$0.1.isEmpty }
         if !cards.isEmpty {
-            HStack(alignment: .top, spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
                 ForEach(cards, id: \.0) { title, text in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title).font(.system(size: 12.5, weight: .bold)).foregroundStyle(Theme.text3)
@@ -661,7 +932,7 @@ struct LivePage: View {
                             .lineLimit(6).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(Theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }

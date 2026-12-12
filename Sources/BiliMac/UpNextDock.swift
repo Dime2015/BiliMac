@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// 精选's 「接下来」: one panel in the top-right corner that morphs between a strip of small thumbnails and the full
@@ -116,6 +118,7 @@ struct UpNextDock: View {
 }
 
 
+#if os(macOS)
 /// Pointer enter / exit through an AppKit tracking area. SwiftUI's onHover never fires for views floating over
 /// the player (its video views take the pointer events); a tracking area works whatever is underneath.
 struct PointerTracker: NSViewRepresentable {
@@ -176,3 +179,9 @@ struct PointerTracker: NSViewRepresentable {
         }
     }
 }
+#else
+struct PointerTracker: View {
+    let onChange: (Bool) -> Void
+    var body: some View { Color.clear }
+}
+#endif

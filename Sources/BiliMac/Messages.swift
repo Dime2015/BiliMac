@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import SwiftUI
 
 // MARK: - Models
@@ -323,23 +327,61 @@ final class MessageCenter: ObservableObject {
     @Published private(set) var system: [Notice]?
 
     private var pollTask: Task<Void, Never>?
+    private var lastPollAt: Date = .distantPast
+    private var shouldPoll = false
+    #if os(iOS)
+    private var isBackgrounded = false
+    private var lifecycleTokens: [NSObjectProtocol] = []
+
+    init() {
+        let nc = NotificationCenter.default
+        lifecycleTokens.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isBackgrounded = true
+                self.pollTask?.cancel()
+                self.pollTask = nil
+            }
+        })
+        lifecycleTokens.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isBackgrounded = false
+                if self.shouldPoll && AppModel.shared.account.loggedIn && !Env.demo && self.pollTask == nil {
+                    self.startPolling()
+                }
+            }
+        })
+    }
+    #endif
 
     /// Testing against a real account without marking anything read: BILIMAC_NO_MARK_READ=1.
     private let markRead = ProcessInfo.processInfo.environment["BILIMAC_NO_MARK_READ"] == nil
 
     /// Keeps the sidebar badge current while signed in.
     func startPolling() {
+        shouldPoll = true
+        #if os(iOS)
+        isBackgrounded = (UIApplication.shared.applicationState == .background)
+        guard !isBackgrounded else { return }
+        #endif
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refreshUnread()
+                if let self, Date().timeIntervalSince(self.lastPollAt) >= 115 {
+                    self.lastPollAt = Date()
+                    await self.refreshUnread()
+                }
                 try? await Task.sleep(for: .seconds(120))
             }
         }
     }
 
     func stop() {
+        shouldPoll = false
         pollTask?.cancel()
+        pollTask = nil
+        lastPollAt = .distantPast
         unread = .init()
         sessions = []
         feeds = [:]
@@ -441,7 +483,7 @@ func openBiliLink(_ s: String) {
     }
     var url = s
     if url.hasPrefix("//") { url = "https:" + url }
-    if let u = URL(string: url), u.scheme == "https" || u.scheme == "http" { NSWorkspace.shared.open(u) }
+    if let u = URL(string: url), u.scheme == "https" || u.scheme == "http" { Platform.openURL(u) }
 }
 
 // MARK: - Page
@@ -454,15 +496,17 @@ struct MessagesPage: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
                     Text(L("消息")).font(.system(size: 30, weight: .black))
-                    SlidingChips(options: [
-                        (MessageCenter.Tab.chat, label(L("聊天"), center.unread.chat + center.unread.system)),
-                        (.reply, label(L("回复我的"), center.unread.reply)),
-                        (.at, label(L("@我的"), center.unread.at)),
-                        (.like, label(L("收到的赞"), center.unread.like)),
-                    ], selection: $center.tab)
-                    Spacer()
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        SlidingChips(options: [
+                            (MessageCenter.Tab.chat, label(L("聊天"), center.unread.chat + center.unread.system)),
+                            (.reply, label(L("回复我的"), center.unread.reply)),
+                            (.at, label(L("@我的"), center.unread.at)),
+                            (.like, label(L("收到的赞"), center.unread.like)),
+                        ], selection: $center.tab)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Platform.isIOS ? 16 : 24)
                 switch center.tab {
                 case .chat: ChatSplit()
                 default: FeedList(tab: center.tab).id(center.tab)
@@ -497,46 +541,88 @@ private struct ChatSplit: View {
     @ObservedObject private var center = MessageCenter.shared
 
     var body: some View {
-        HStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    SessionRow(name: L("系统通知"), face: nil, icon: "speaker.wave.2.fill", iconTint: Theme.blue, preview: L("账号、活动和站务通知"),
-                               time: nil, unread: center.unread.system, selected: center.pane == .system) { center.pane = .system }
-                    ForEach(center.sessions) { s in
-                        SessionRow(name: s.name, face: s.face, icon: nil, iconTint: .clear, preview: s.preview, time: s.time,
-                                   unread: s.unread, selected: center.pane == .chat(s.id)) { center.pane = .chat(s.id) }
-                    }
-                    if center.sessionsMore {
-                        ProgressView().controlSize(.small).padding(12)
-                            .task { await center.loadSessions() }
-                    } else if center.loadingSessions && center.sessions.isEmpty {
-                        ProgressView().controlSize(.small).padding(30)
-                    } else if let e = center.error, center.sessions.isEmpty {
-                        Text(e).font(.system(size: 12)).foregroundStyle(Theme.text3).padding(20)
-                    }
+        GeometryReader { g in
+            let wide = g.size.width >= 820
+            if wide {
+                HStack(spacing: 0) {
+                    sessionList
+                        .frame(width: min(340, g.size.width * 0.36))
+                    Rectangle().fill(Theme.line.opacity(0.5)).frame(width: 1)
+                    detailPane(onBack: nil)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 20)
-            }
-            .frame(width: 340)
-            Rectangle().fill(Theme.line.opacity(0.5)).frame(width: 1)
-            Group {
-                switch center.pane {
-                case .system: SystemNoticeList()
-                case .chat(let id):
-                    if let s = center.session(id) { ConversationView(session: s).id(id) }
-                case nil:
-                    VStack(spacing: 10) {
-                        Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 34, weight: .light))
-                        Text(L("选择一个会话")).font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(Theme.text3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                if center.pane == nil {
+                    sessionList
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    detailPane(onBack: { center.pane = nil })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task { await center.loadSessions(reset: true) }
+    }
+
+    private var sessionList: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                SessionRow(name: L("系统通知"), face: nil, icon: "speaker.wave.2.fill", iconTint: Theme.blue, preview: L("账号、活动和站务通知"),
+                           time: nil, unread: center.unread.system, selected: center.pane == .system) { center.pane = .system }
+                ForEach(center.sessions) { s in
+                    SessionRow(name: s.name, face: s.face, icon: nil, iconTint: .clear, preview: s.preview, time: s.time,
+                               unread: s.unread, selected: center.pane == .chat(s.id)) { center.pane = .chat(s.id) }
+                }
+                if center.sessionsMore {
+                    ProgressView().controlSize(.small).padding(12)
+                        .task { await center.loadSessions() }
+                } else if center.loadingSessions && center.sessions.isEmpty {
+                    ProgressView().controlSize(.small).padding(30)
+                } else if let e = center.error, center.sessions.isEmpty {
+                    Text(e).font(.system(size: 12)).foregroundStyle(Theme.text3).padding(20)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 20)
+        }
+    }
+
+    @ViewBuilder private func detailPane(onBack: (() -> Void)?) -> some View {
+        Group {
+            switch center.pane {
+            case .system:
+                SystemNoticeList(onBack: onBack)
+            case .chat(let id):
+                if let s = center.session(id) {
+                    ConversationView(session: s, onBack: onBack).id(id)
+                } else {
+                    VStack(spacing: 12) {
+                        if let onBack {
+                            HStack {
+                                Button(action: onBack) {
+                                    Label(L("返回"), systemImage: "chevron.left")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .touchHitTarget(44)
+                                }
+                                .buttonStyle(.pressable)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                        Spacer()
+                    }
+                }
+            case nil:
+                VStack(spacing: 10) {
+                    Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 34, weight: .light))
+                    Text(L("选择一个会话")).font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(Theme.text3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
     }
 }
 
@@ -588,6 +674,7 @@ private struct SessionRow: View {
 
 private struct ConversationView: View {
     let session: ChatSession
+    var onBack: (() -> Void)? = nil
     @ObservedObject private var center = MessageCenter.shared
     @State private var messages: [ChatMessage] = []
     @State private var more = false
@@ -605,6 +692,15 @@ private struct ConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text2)
+                            .touchHitTarget(44)
+                    }
+                    .buttonStyle(.pressable)
+                }
                 Avatar(url: session.face, size: 32)
                 Text(session.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
                 Spacer()
@@ -718,6 +814,7 @@ private struct ChatComposer: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
+            #if os(macOS)
             ChatInput(text: $text, height: $height, onSubmit: onSend)
                 .frame(height: height)
                 .overlay(alignment: .topLeading) {
@@ -731,11 +828,23 @@ private struct ChatComposer: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            #else
+            TextField(L("发消息…"), text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .lineLimit(1...5)
+                .submitLabel(.send)
+                .onSubmit(onSend)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            #endif
             Button(action: onSend) {
                 Image(systemName: "paperplane.fill").font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(empty ? Theme.text3 : Theme.onPink)
                     .frame(width: 38, height: 38)
                     .background(empty ? Theme.chip : Theme.pink, in: Circle())
+                    .touchHitTarget(44)
             }
             .buttonStyle(.pressable)
             .disabled(empty)
@@ -747,6 +856,7 @@ private struct ChatComposer: View {
     }
 }
 
+#if os(macOS)
 /// NSTextView so Return can send while an input method's Return (committing pinyin / kana) still goes to the IME.
 private struct ChatInput: NSViewRepresentable {
     @Binding var text: String
@@ -827,6 +937,7 @@ private struct ChatInput: NSViewRepresentable {
         }
     }
 }
+#endif
 
 private struct MessageBubble: View {
     let message: ChatMessage
@@ -843,9 +954,9 @@ private struct MessageBubble: View {
                 .frame(maxWidth: .infinity)
         default:
             HStack(alignment: .top, spacing: 10) {
-                if mine { Spacer(minLength: 60) } else { Avatar(url: face, size: 32) }
+                if mine { Spacer(minLength: Platform.isIOS ? 24 : 60) } else { Avatar(url: face, size: 32) }
                 content
-                if mine { Avatar(url: face, size: 32) } else { Spacer(minLength: 60) }
+                if mine { Avatar(url: face, size: 32) } else { Spacer(minLength: Platform.isIOS ? 24 : 60) }
             }
         }
     }
@@ -863,7 +974,7 @@ private struct MessageBubble: View {
                 .frame(maxWidth: 460, alignment: mine ? .trailing : .leading)
         case .image(let url, let size):
             let s = fitted(size)
-            Button { NSWorkspace.shared.open(url) } label: {
+            Button { Platform.openURL(url) } label: {
                 RemoteImage(url: url, contentMode: .fill)
                     .frame(width: s.width, height: s.height)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -894,7 +1005,7 @@ private struct MessageBubble: View {
             }
             .foregroundStyle(Theme.text)
             .padding(14)
-            .frame(width: 340, alignment: .leading)
+            .frame(maxWidth: 340, alignment: .leading)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         case .share(let title, let cover, let link):
             Button { if let link { openBiliLink(link) } } label: {
@@ -910,7 +1021,7 @@ private struct MessageBubble: View {
                 }
                 .foregroundStyle(Theme.text)
                 .padding(10)
-                .frame(width: 320, alignment: .leading)
+                .frame(maxWidth: 320, alignment: .leading)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.pressable)
@@ -930,11 +1041,21 @@ private struct MessageBubble: View {
 }
 
 private struct SystemNoticeList: View {
+    var onBack: (() -> Void)? = nil
     @ObservedObject private var center = MessageCenter.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 10) {
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text2)
+                            .touchHitTarget(44)
+                    }
+                    .buttonStyle(.pressable)
+                }
                 Text(L("系统通知")).font(.system(size: 15, weight: .bold))
                 Spacer()
             }

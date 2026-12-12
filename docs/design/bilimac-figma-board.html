@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BiliMac UI 设计画板 (macOS + iPad mini 8.3")</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1E1E1E; color: #F4F4F5; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif; }
+  .fg-app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  .fg-top { height: 48px; background: #2C2C2C; border-bottom: 1px solid #3D3D3D; display: flex; align-items: center; padding: 0 14px; gap: 10px; flex: none; z-index: 30; }
+  .fg-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13.5px; margin-right: 8px; }
+  .fg-brand svg { width: 24px; height: 24px; border-radius: 6px; }
+  .fg-pill-grp { display: flex; background: #1E1E1E; border: 1px solid #3E3E42; border-radius: 8px; padding: 2px; gap: 2px; }
+  .fg-tbtn { background: transparent; color: #A1A1AA; border: none; border-radius: 6px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .fg-tbtn:hover { color: #fff; background: rgba(255,255,255,0.06); }
+  .fg-tbtn.is-on { background: #FB7299; color: #fff; }
+  .fg-tbtn.is-blue.is-on { background: #00AEEC; color: #000; }
+  .fg-zoom-lbl { font-size: 12px; font-family: ui-monospace, monospace; min-width: 46px; text-align: center; color: #D4D4D8; }
+
+  .fg-body { flex: 1; display: flex; min-height: 0; position: relative; }
+  .fg-left { width: 248px; background: #252526; border-right: 1px solid #3A3A3D; display: flex; flex-direction: column; overflow-y: auto; padding: 10px 8px; gap: 3px; flex: none; z-index: 20; }
+  .fg-panel-title { font-size: 11px; font-weight: 800; color: #8E8E93; padding: 4px 8px 6px; text-transform: uppercase; letter-spacing: 0.6px; }
+  .fg-layer-sec { font-size: 11px; font-weight: 800; color: #FB7299; padding: 10px 8px 4px; }
+  .fg-layer-btn { display: flex; align-items: center; gap: 7px; border: none; background: transparent; color: #D4D4D8; padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12px; }
+  .fg-layer-btn:hover { background: rgba(255,255,255,0.07); }
+  .fg-layer-btn.is-sel { background: rgba(251,114,153,0.18); color: #fff; }
+  .fg-layer-tag { font-family: ui-monospace, monospace; font-size: 10px; background: #3A3A3D; padding: 2px 5px; border-radius: 4px; color: #A1A1AA; flex: none; }
+  .fg-layer-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .fg-viewport { flex: 1; position: relative; overflow: hidden; cursor: grab; background-color: #1A1A1D; background-image: radial-gradient(rgba(255,255,255,0.11) 1px, transparent 1px); background-size: 24px 24px; }
+  .fg-viewport.is-panning { cursor: grabbing; }
+  .fg-viewport.is-comment { cursor: crosshair; }
+  .fg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .fg-sec-banner { position: absolute; display: flex; align-items: baseline; gap: 14px; color: #fff; white-space: nowrap; }
+  .fg-sec-banner b { font-size: 28px; font-weight: 900; }
+  .fg-sec-banner span { font-size: 14px; color: #FB7299; font-weight: 700; background: rgba(251,114,153,0.14); padding: 4px 12px; border-radius: 99px; }
+  .fg-frame-wrap { position: absolute; }
+  .fg-frame-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 15px; color: #D4D4D8; }
+  .fg-frame-id { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 800; background: #2E2E33; color: #FB7299; padding: 3px 8px; border-radius: 5px; }
+  .fg-frame-badge { font-size: 11px; background: rgba(255,255,255,0.12); padding: 2px 8px; border-radius: 99px; color: #A1A1AA; }
+  .fg-frame-dim { margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; color: #71717A; }
+  .fg-frame-card { position: relative; border-radius: 12px; overflow: hidden; box-shadow: 0 28px 70px rgba(0,0,0,0.65); outline: 2px solid transparent; transition: outline-color 0.15s; }
+  .fg-frame-wrap.is-sel .fg-frame-card { outline-color: #00AEEC; }
+
+  .fg-pins { position: absolute; inset: 0; pointer-events: none; z-index: 25; }
+  .fg-pin { position: absolute; width: 28px; height: 28px; border-radius: 14px 14px 14px 2px; transform: translate(-4px, -26px); background: #FB7299; color: #fff; border: 2px solid #fff; font-size: 12px; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.45); pointer-events: auto; cursor: pointer; }
+
+  .fg-right { width: 292px; background: #252526; border-left: 1px solid #3A3A3D; display: flex; flex-direction: column; overflow-y: auto; padding: 14px; gap: 14px; flex: none; z-index: 20; }
+  .fg-ins-card { background: #1E1E20; border: 1px solid #353538; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .fg-ins-card h4 { margin: 0; font-size: 13px; font-weight: 800; color: #fff; }
+  .fg-ins-meta { font-size: 11.5px; font-family: ui-monospace, monospace; color: #00AEEC; }
+  .fg-ins-ul { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; color: #D4D4D8; display: flex; flex-direction: column; gap: 5px; }
+  .fg-file-chip { display: inline-block; font-family: ui-monospace, monospace; font-size: 10.5px; background: #2C2C30; color: #A1A1AA; padding: 3px 7px; border-radius: 5px; margin: 2px 3px 0 0; }
+  .fg-pin-item { background: #27272B; border-radius: 8px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .fg-pin-item-h { display: flex; justify-content: space-between; font-size: 11px; color: #FB7299; font-weight: 800; }
+  .fg-pin-del { background: none; border: none; color: #71717A; cursor: pointer; font-size: 11px; }
+  .fg-hint-bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: rgba(30,30,34,0.9); border: 1px solid #3E3E44; padding: 6px 14px; border-radius: 99px; font-size: 12px; color: #D4D4D8; pointer-events: none; z-index: 25; }
+
+/* BiliMac Mockup Tokens (scoped strictly to .bm-artboard, never :root) */
+.bm-artboard[data-theme="dark"] {
+  --bm-ground: #000000;
+  --bm-panel: #121212;
+  --bm-elevated: #1F1F1F;
+  --bm-raised: #242424;
+  --bm-chip: #2A2A2A;
+  --bm-line: #535353;
+  --bm-text: #FFFFFF;
+  --bm-text2: #B3B3B3;
+  --bm-text3: #7A7A7A;
+  --bm-meta: #A7A7A7;
+  --bm-primary: #FFFFFF;
+  --bm-on-primary: #000000;
+  --bm-pink: #FB7299;
+  --bm-on-pink: #000000;
+  --bm-blue: #00AEEC;
+  --bm-tint: #5B2A43;
+  --bm-floating: rgba(0, 0, 0, 0.55);
+  --bm-glass: rgba(26, 26, 30, 0.78);
+  --bm-glass-border: rgba(255, 255, 255, 0.14);
+}
+.bm-artboard[data-theme="light"] {
+  --bm-ground: #F3E3E9;
+  --bm-panel: #FFFAFB;
+  --bm-elevated: #FBEEF2;
+  --bm-raised: #F8E4EB;
+  --bm-chip: #F5E3EA;
+  --bm-line: #E7D0D9;
+  --bm-text: #18191C;
+  --bm-text2: #61666D;
+  --bm-text3: #9499A0;
+  --bm-meta: #7D828A;
+  --bm-primary: #FB7299;
+  --bm-on-primary: #FFFFFF;
+  --bm-pink: #FB7299;
+  --bm-on-pink: #FFFFFF;
+  --bm-blue: #00AEEC;
+  --bm-tint: #F7D3E0;
+  --bm-floating: rgba(255, 255, 255, 0.85);
+  --bm-glass: rgba(255, 250, 251, 0.84);
+  --bm-glass-border: rgba(24, 25, 28, 0.09);
+}
+
+.bm-artboard {
+  position: relative;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  background: var(--bm-ground);
+  color: var(--bm-text);
+  overflow: hidden;
+  user-select: none;
+  box-sizing: border-box;
+}
+.bm-artboard *, .bm-artboard *::before, .bm-artboard *::after { box-sizing: border-box; }
+.bm-logo-30 { width: 30px; height: 30px; border-radius: 7px; flex: none; display: block; }
+.bm-ava { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: #fff; font-weight: 800; flex: none; }
+.bm-ava-26 { width: 26px; height: 26px; font-size: 11px; }
+.bm-ava-32 { width: 32px; height: 32px; font-size: 13px; }
+.bm-ava-34 { width: 34px; height: 34px; font-size: 14px; }
+.bm-ava-36 { width: 36px; height: 36px; font-size: 14px; }
+.bm-ava-42 { width: 42px; height: 42px; font-size: 16px; }
+.bm-ava-44 { width: 44px; height: 44px; font-size: 17px; }
+.bm-ava-48 { width: 48px; height: 48px; font-size: 18px; }
+.bm-ava-52 { width: 52px; height: 52px; font-size: 20px; }
+.bm-ava-60 { width: 60px; height: 60px; font-size: 24px; }
+
+.bm-tint-wash {
+  position: absolute; top: 0; left: 0; right: 0; height: 320px;
+  background: linear-gradient(180deg, var(--bm-tint) 0%, transparent 100%);
+  pointer-events: none; z-index: 0;
+}
+
+/* macOS Shell */
+.bm-mac-shell { display: flex; gap: 8px; padding: 8px; width: 100%; height: 100%; background: var(--bm-ground); }
+.bm-mac-side { width: 252px; flex: none; display: flex; flex-direction: column; gap: 8px; }
+.bm-mac-side-top, .bm-mac-side-lib { background: var(--bm-panel); border-radius: 10px; padding: 12px; }
+.bm-mac-side-lib { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.bm-lights { display: flex; gap: 7px; padding: 2px 4px 12px; }
+.bm-lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+.bm-lights .r { background: #FF5F57; } .bm-lights .y { background: #FEBC2E; } .bm-lights .g { background: #28C840; }
+.bm-brand-row { display: flex; align-items: center; gap: 10px; padding: 2px 6px 14px; font-size: 17px; }
+.bm-nav-row { display: flex; align-items: center; gap: 13px; height: 38px; padding: 0 11px; border-radius: 7px; color: var(--bm-text2); font-size: 14px; font-weight: 700; }
+.bm-nav-row svg { width: 18px; height: 18px; flex: none; }
+.bm-nav-row.is-active { background: var(--bm-raised); color: var(--bm-text); }
+.bm-live-tag { margin-left: auto; background: var(--bm-pink); color: var(--bm-on-primary); font-size: 10px; padding: 2px 6px; border-radius: 99px; }
+.bm-unread { margin-left: auto; background: var(--bm-pink); color: #fff; font-size: 10px; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.bm-lib-head { font-size: 14px; font-weight: 800; color: var(--bm-text2); padding: 4px 6px; border-bottom: 1px solid var(--bm-elevated); }
+.bm-lib-row { padding: 7px 8px; border-radius: 7px; background: var(--bm-elevated); display: flex; flex-direction: column; gap: 2px; }
+.bm-lib-row b { font-size: 12.5px; color: var(--bm-text); }
+.bm-lib-row span { font-size: 11px; color: var(--bm-text3); }
+.bm-lib-row span.pink { color: var(--bm-pink); font-weight: 600; }
+
+.bm-mac-rail { width: 58px; flex: none; background: var(--bm-panel); border-radius: 10px; padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bm-rail-btn { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--bm-text2); }
+.bm-rail-btn svg { width: 20px; height: 20px; }
+.bm-rail-btn.is-active { background: var(--bm-raised); color: var(--bm-pink); }
+
+.bm-mac-main { flex: 1; position: relative; background: var(--bm-panel); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.bm-mac-topbar { position: relative; z-index: 2; display: flex; align-items: center; gap: 9px; padding: 14px 22px 10px; }
+.bm-circ-btn { width: 32px; height: 32px; border-radius: 50%; background: var(--bm-floating); display: inline-flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; color: var(--bm-text); }
+.bm-circ-btn.disabled { color: var(--bm-text3); }
+.bm-mac-search { width: 330px; height: 34px; border-radius: 99px; background: var(--bm-floating); display: flex; align-items: center; gap: 8px; padding: 0 13px; color: var(--bm-text2); font-size: 12.5px; }
+.bm-mac-search svg { width: 15px; height: 15px; flex: none; }
+.bm-app-switch { display: flex; background: var(--bm-chip); border-radius: 99px; padding: 2px; font-size: 11px; font-weight: 700; }
+.bm-app-switch span { padding: 4px 10px; border-radius: 99px; color: var(--bm-text2); }
+.bm-app-switch span.is-on { background: var(--bm-raised); color: var(--bm-text); }
+.bm-top-link { font-size: 12.5px; font-weight: 600; color: var(--bm-text2); padding: 0 8px; }
+.bm-pill-primary { background: var(--bm-primary); color: var(--bm-on-primary); font-size: 12.5px; font-weight: 800; padding: 7px 16px; border-radius: 99px; }
+.bm-mac-scroll { position: relative; z-index: 1; padding: 6px 22px 20px; flex: 1; overflow: hidden; }
+
+.bm-chips-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.bm-chip { padding: 5px 13px; border-radius: 99px; background: var(--bm-chip); color: var(--bm-text); font-size: 12.5px; font-weight: 500; }
+.bm-chip.is-pink { background: var(--bm-pink); color: var(--bm-on-primary); font-weight: 700; }
+.bm-h1 { font-size: 27px; font-weight: 900; margin-bottom: 12px; letter-spacing: -0.3px; }
+.bm-qgrid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+.bm-qgrid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.bm-qtile { display: flex; align-items: center; gap: 10px; height: 58px; background: var(--bm-elevated); border-radius: 7px; overflow: hidden; padding-right: 10px; }
+.bm-qthumb { position: relative; width: 102px; height: 100%; flex: none; overflow: hidden; }
+.bm-qthumb svg { width: 100%; height: 100%; display: block; }
+.bm-qinfo { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bm-qinfo b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-qinfo span { font-size: 11px; color: var(--bm-text2); }
+
+.bm-sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.bm-sec-head b { font-size: 19px; font-weight: 800; }
+.bm-sec-head span { font-size: 12.5px; font-weight: 700; color: var(--bm-text2); }
+.bm-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.bm-grid-2-lg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.bm-grid-3-lg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+
+/* Video Card */
+.bm-card { padding: 6px; border-radius: 12px; display: flex; flex-direction: column; gap: 7px; }
+.bm-card.is-hover { background: var(--bm-elevated); }
+.bm-card-lg { padding: 0; gap: 9px; }
+.bm-cover-wrap { position: relative; }
+.bm-cover { position: relative; aspect-ratio: 16/9; overflow: hidden; background: #141418; }
+.bm-cover svg { width: 100%; height: 100%; display: block; }
+.bm-badge-top { position: absolute; top: 7px; right: 7px; background: var(--bm-pink); color: #fff; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 5px; }
+.bm-dur { position: absolute; bottom: 7px; right: 7px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 10.5px; font-weight: 600; font-family: ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; }
+.bm-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.18); }
+.bm-prog i { display: block; height: 100%; background: var(--bm-pink); }
+.bm-hover-play { position: absolute; right: 8px; bottom: 26px; width: 38px; height: 38px; border-radius: 50%; background: var(--bm-pink); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; box-shadow: 0 6px 14px rgba(0,0,0,0.45); }
+.bm-card-title { font-size: 12.5px; font-weight: 700; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 33px; }
+.bm-card-lg .bm-card-title { font-size: 15px; min-height: 40px; }
+.bm-card-meta { font-size: 11px; color: var(--bm-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-card-meta-lg { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--bm-meta); }
+.bm-mini-ava { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 9.5px; color: #fff; font-weight: 800; flex: none; }
+.bm-owner { color: var(--bm-text2); font-weight: 600; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-more { margin-left: auto; color: var(--bm-text3); font-weight: 800; letter-spacing: 1px; }
+
+/* Player Surface */
+.bm-player-box { position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; background: #000; color: #fff; }
+.bm-p-bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bm-p-grad-top { position: absolute; inset: 0 0 auto 0; height: 76px; background: linear-gradient(180deg, rgba(0,0,0,0.72), transparent); }
+.bm-p-grad-bot { position: absolute; inset: auto 0 0 0; height: 92px; background: linear-gradient(0deg, rgba(0,0,0,0.82), transparent); }
+.bm-p-top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; z-index: 2; }
+.bm-p-back { width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,0.5); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
+.bm-p-telemetry { font-size: 11px; font-family: ui-monospace, monospace; background: rgba(0,0,0,0.52); padding: 4px 10px; border-radius: 99px; color: rgba(255,255,255,0.88); margin-left: auto; }
+.bm-p-top-pills { display: flex; gap: 6px; margin-left: auto; }
+.bm-px-pill { display: inline-flex; align-items: center; gap: 5px; background: rgba(0,0,0,0.56); backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255,255,255,0.16); padding: 5px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 700; }
+.bm-px-pill svg { width: 14px; height: 14px; }
+.bm-px-pill.is-ext { background: rgba(251, 114, 153, 0.25); border-color: #FB7299; color: #FFD6E4; }
+.bm-dm-layer { position: absolute; inset: 14% 0 26%; pointer-events: none; z-index: 1; }
+.bm-dm-layer span { position: absolute; font-size: 15px; font-weight: 700; color: rgba(255,255,255,0.92); text-shadow: 0 1px 3px rgba(0,0,0,0.9); white-space: nowrap; }
+.bm-sub-txt { position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.45); padding: 3px 12px; border-radius: 6px; font-size: 15px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; z-index: 2; white-space: nowrap; }
+.bm-p-bot { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 2; display: flex; flex-direction: column; gap: 8px; }
+.bm-scrubber { position: relative; height: 4px; background: rgba(255,255,255,0.22); border-radius: 99px; }
+.bm-scrubber.lg { height: 7px; }
+.bm-scrub-buf { position: absolute; inset: 0 auto 0 0; width: 45%; background: rgba(255,255,255,0.34); border-radius: 99px; }
+.bm-scrub-fill { position: relative; height: 100%; width: 16%; background: #FB7299; border-radius: 99px; }
+.bm-scrub-knob { position: absolute; right: -5px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+.bm-scrub-knob.lg { width: 17px; height: 17px; top: -5px; right: -8px; }
+.bm-p-ctrls { display: flex; align-items: center; gap: 9px; }
+.bm-p-ic { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; }
+.bm-p-ic svg { width: 17px; height: 17px; }
+.bm-p-ic.pink { color: #FB7299; }
+.bm-p-time { font-size: 11.5px; font-family: ui-monospace, monospace; color: rgba(255,255,255,0.88); }
+.bm-p-chip { font-size: 11px; font-weight: 700; background: rgba(255,255,255,0.14); padding: 3px 9px; border-radius: 99px; }
+.bm-p-chip.pink { background: rgba(251, 114, 153, 0.3); color: #FFB3C8; }
+
+.bm-v-title { font-size: 21px; font-weight: 900; }
+.bm-v-stat { font-size: 12px; color: var(--bm-text2); margin: 6px 0 12px; }
+.bm-v-pills { display: flex; gap: 9px; margin-bottom: 12px; flex-wrap: wrap; }
+.bm-act-pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 99px; border: 1px solid var(--bm-line); font-size: 12.5px; font-weight: 700; color: var(--bm-text); background: var(--bm-elevated); white-space: nowrap; }
+.bm-act-pill svg { width: 15px; height: 15px; }
+.bm-act-pill.sm { padding: 5px 10px; font-size: 11.5px; }
+.bm-act-pill.is-hot { border-color: var(--bm-pink); color: var(--bm-pink); background: rgba(251,114,153,0.12); }
+.bm-act-pill.is-ext { border-color: var(--bm-blue); color: var(--bm-blue); background: rgba(0,174,236,0.12); }
+.bm-v-desc { font-size: 12.5px; line-height: 1.5; color: var(--bm-text2); }
+
+.bm-mac-rightpanel { width: 320px; flex: none; background: var(--bm-panel); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.bm-up-card { background: var(--bm-elevated); border-radius: 10px; overflow: hidden; }
+.bm-up-banner { height: 64px; overflow: hidden; }
+.bm-up-banner svg { width: 100%; height: 100%; display: block; }
+.bm-up-meta { display: flex; align-items: center; gap: 10px; padding: 10px; }
+.bm-up-meta b { display: block; font-size: 13.5px; }
+.bm-up-meta span { font-size: 11px; color: var(--bm-text2); }
+.bm-follow-btn { margin-left: auto; background: var(--bm-primary); color: var(--bm-on-primary); font-size: 11.5px; font-weight: 800; padding: 6px 12px; border-radius: 99px; }
+.bm-side-title { display: flex; justify-content: space-between; font-size: 13px; color: var(--bm-text2); padding: 2px 4px; }
+.bm-side-title b { color: var(--bm-text); }
+.bm-side-vlist { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.bm-side-vrow { display: flex; gap: 9px; align-items: center; }
+.bm-side-vthumb { position: relative; width: 112px; aspect-ratio: 16/9; border-radius: 6px; overflow: hidden; flex: none; }
+.bm-side-vthumb svg { width: 100%; height: 100%; display: block; }
+.bm-side-vthumb span { position: absolute; right: 4px; bottom: 4px; background: rgba(0,0,0,0.72); color: #fff; font-size: 9.5px; padding: 1px 4px; border-radius: 3px; }
+.bm-side-vinfo { min-width: 0; }
+.bm-side-vinfo b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.3; }
+.bm-side-vinfo span { font-size: 11px; color: var(--bm-text3); display: block; margin-top: 2px; }
+
+.bm-mac-featured { flex: 1; position: relative; border-radius: 10px; overflow: hidden; background: #0B0B0B; color: #fff; }
+.bm-feat-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 14px 18px; }
+.bm-feat-top b { font-size: 14px; }
+.bm-feat-top span { font-size: 13px; color: rgba(255,255,255,0.78); }
+.bm-feat-tel { font-size: 11px !important; font-family: ui-monospace, monospace; background: rgba(0,0,0,0.5); padding: 4px 10px; border-radius: 99px; }
+
+/* Settings Page */
+.bm-set-nav { width: 210px; flex: none; background: var(--bm-panel); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.bm-set-back { font-size: 13px; color: var(--bm-text2); font-weight: 700; margin-bottom: 10px; }
+.bm-set-h { font-size: 24px; font-weight: 900; margin-bottom: 10px; }
+.bm-set-item { padding: 9px 12px; border-radius: 7px; font-size: 14px; font-weight: 600; color: var(--bm-text2); }
+.bm-set-item.is-active { background: var(--bm-raised); color: var(--bm-text); }
+.bm-set-body { flex: 1; background: var(--bm-panel); border-radius: 10px; padding: 24px 36px; overflow: hidden; }
+.bm-set-sec { font-size: 18px; font-weight: 800; margin: 16px 0 8px; }
+.bm-set-sec:first-child { margin-top: 0; }
+.bm-set-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--bm-elevated); }
+.bm-set-row b { display: block; font-size: 13.5px; }
+.bm-set-row span { font-size: 11.5px; color: var(--bm-text3); }
+.bm-seg-inline { display: flex; background: var(--bm-chip); border-radius: 99px; padding: 3px; gap: 2px; }
+.bm-seg-inline span { font-size: 11.5px; font-weight: 600; color: var(--bm-text2); padding: 4px 11px; border-radius: 99px; }
+.bm-seg-inline span.is-on { background: var(--bm-pink); color: var(--bm-on-primary); font-weight: 800; }
+.bm-dd { background: var(--bm-chip); padding: 6px 12px; border-radius: 6px; font-size: 12.5px; color: var(--bm-text) !important; font-weight: 600; }
+.bm-cdn-group { display: flex; background: var(--bm-elevated); border-radius: 8px; padding: 3px; gap: 4px; }
+.bm-cdn-group > span { padding: 5px 12px; border-radius: 6px; text-align: center; }
+.bm-cdn-group > span b { font-size: 12px; }
+.bm-cdn-group > span i { display: block; font-style: normal; font-size: 10px; color: var(--bm-text3); }
+.bm-cdn-group > span.is-on { background: var(--bm-pink); color: var(--bm-on-primary); }
+.bm-cdn-group > span.is-on b, .bm-cdn-group > span.is-on i { color: var(--bm-on-primary); }
+.bm-chain { display: flex; align-items: center; gap: 6px; padding: 8px 0; font-size: 11.5px; color: var(--bm-text3); flex-wrap: wrap; }
+.bm-chain span { background: var(--bm-chip); color: var(--bm-text); padding: 4px 10px; border-radius: 99px; font-weight: 700; }
+.bm-chain span.is-on { background: var(--bm-pink); color: var(--bm-on-primary); }
+.bm-switch { width: 42px; height: 24px; border-radius: 99px; background: var(--bm-line); padding: 3px; display: inline-flex; align-items: center; flex: none; }
+.bm-switch i { width: 18px; height: 18px; border-radius: 50%; background: var(--bm-panel); display: block; }
+.bm-switch.is-on { background: var(--bm-pink); justify-content: flex-end; }
+.bm-switch.is-on i { background: var(--bm-on-primary); }
+
+/* iPad mini Native Shell (0pt bezel) */
+.bm-ios-shell { position: relative; width: 100%; height: 100%; background: var(--bm-panel); display: flex; flex-direction: column; overflow: hidden; }
+.bm-ios-status { position: relative; z-index: 3; height: 26px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; flex: none; }
+.bm-ios-right { display: flex; align-items: center; gap: 7px; }
+.bm-batt { width: 20px; height: 10px; border: 1.3px solid currentColor; border-radius: 3px; padding: 1.5px; display: inline-flex; }
+.bm-batt i { display: block; width: 88%; height: 100%; background: currentColor; border-radius: 1px; }
+
+.bm-ios-topbar { position: relative; z-index: 2; height: 54px; padding: 0 20px; display: flex; align-items: center; gap: 12px; flex: none; }
+.bm-ios-greet { font-size: 24px; font-weight: 900; letter-spacing: -0.4px; }
+.bm-ios-seg { display: flex; background: var(--bm-floating); border-radius: 99px; padding: 3px; gap: 2px; border: 1px solid var(--bm-glass-border); }
+.bm-ios-seg span { padding: 5px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; color: var(--bm-text2); }
+.bm-ios-seg span.is-active { background: var(--bm-pink); color: var(--bm-on-primary); font-weight: 800; }
+.bm-ios-cbtn { width: 34px; height: 34px; border-radius: 50%; background: var(--bm-floating); border: 1px solid var(--bm-glass-border); display: inline-flex; align-items: center; justify-content: center; color: var(--bm-text); }
+.bm-ios-cbtn svg { width: 16px; height: 16px; }
+.bm-ios-scroll { position: relative; z-index: 1; flex: 1; padding: 4px 20px 104px; overflow: hidden; }
+
+.bm-sec-sub { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.bm-sec-sub b { font-size: 18px; font-weight: 800; }
+.bm-sec-sub span { font-size: 12.5px; color: var(--bm-text2); font-weight: 700; }
+
+.bm-peek-rail { display: flex; gap: 12px; margin-bottom: 14px; overflow: hidden; }
+.bm-peek-card { width: 290px; flex: none; display: flex; align-items: center; gap: 10px; background: var(--bm-elevated); padding: 6px; border-radius: 12px; }
+.bm-peek-thumb { position: relative; width: 108px; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; flex: none; }
+.bm-peek-thumb svg { width: 100%; height: 100%; display: block; }
+.bm-peek-card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; line-height: 1.25; }
+.bm-peek-card > div > span { font-size: 11px; color: var(--bm-text3); display: block; margin-top: 3px; }
+
+/* Floating Capsule Tab Bar & Mini Player */
+.bm-bottom-dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 8px; background: linear-gradient(0deg, var(--bm-panel) 25%, transparent); pointer-events: none; }
+.bm-mini-pill { width: 420px; height: 50px; border-radius: 99px; background: var(--bm-glass); backdrop-filter: blur(18px); border: 1px solid var(--bm-glass-border); display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 6px; box-shadow: 0 10px 24px rgba(0,0,0,0.3); }
+.bm-mini-thumb { width: 64px; height: 38px; border-radius: 99px; overflow: hidden; flex: none; }
+.bm-mini-thumb svg { width: 100%; height: 100%; display: block; }
+.bm-mini-info { min-width: 0; flex: 1; }
+.bm-mini-info b { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-mini-info span { font-size: 10.5px; color: var(--bm-text2); }
+.bm-mini-btn { font-size: 14px; font-weight: 800; padding: 4px 6px; }
+.bm-mini-btn.muted { color: var(--bm-text3); }
+.bm-capsule-tabs { width: 490px; height: 56px; border-radius: 99px; background: var(--bm-glass); backdrop-filter: blur(22px); border: 1px solid var(--bm-glass-border); display: flex; align-items: center; padding: 4px 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.32); }
+.bm-ftab { flex: 1; height: 46px; border-radius: 99px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--bm-text2); font-size: 10.5px; font-weight: 600; }
+.bm-ftab.is-active { background: var(--bm-raised); color: var(--bm-pink); font-weight: 800; }
+.bm-ftab-ic { position: relative; width: 22px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.bm-ftab-ic svg { width: 19px; height: 19px; }
+.bm-dot-live { position: absolute; right: -2px; top: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--bm-pink); }
+.bm-badge-num { position: absolute; right: -8px; top: -4px; background: var(--bm-pink); color: #fff; font-style: normal; font-size: 9px; font-weight: 800; padding: 1px 4px; border-radius: 99px; }
+.bm-home-ind { width: 148px; height: 5px; border-radius: 99px; background: var(--bm-text); opacity: 0.28; }
+
+/* Portrait Video Detail P02 */
+.bm-sticky-top { flex: none; z-index: 4; background: var(--bm-panel); border-bottom: 1px solid var(--bm-elevated); }
+.bm-sticky-player .bm-player-box { border-radius: 0; }
+.bm-seg-bar { display: flex; gap: 18px; align-items: center; height: 44px; padding: 0 4px; border-bottom: 1px solid var(--bm-elevated); }
+.bm-seg-bar span { position: relative; font-size: 14px; font-weight: 700; color: var(--bm-text2); padding: 10px 4px; }
+.bm-seg-bar span.is-active { color: var(--bm-text); }
+.bm-seg-bar span.is-active::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; height: 3px; border-radius: 99px; background: var(--bm-pink); }
+.bm-up-row-ios { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.bm-up-row-ios b { display: block; font-size: 14.5px; }
+.bm-up-row-ios span { font-size: 11.5px; color: var(--bm-text2); }
+.bm-follow-pill { background: var(--bm-pink); color: var(--bm-on-primary); font-size: 12.5px; font-weight: 800; padding: 7px 14px; border-radius: 99px; flex: none; }
+.bm-v-title-ios { font-size: 19px; font-weight: 900; line-height: 1.3; }
+.bm-hscroll-pills { display: flex; gap: 8px; overflow: hidden; margin-bottom: 14px; }
+.bm-hot-cmt { background: var(--bm-elevated); border-radius: 12px; padding: 12px 14px; }
+.bm-hot-cmt-h { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 8px; }
+.bm-hot-cmt-h span { color: var(--bm-pink); font-weight: 700; }
+.bm-cmt-preview { display: flex; gap: 10px; align-items: flex-start; }
+.bm-cmt-preview b { font-size: 12.5px; }
+.bm-cmt-preview em { font-style: normal; font-size: 10px; background: rgba(251,114,153,0.18); color: var(--bm-pink); padding: 1px 6px; border-radius: 4px; margin-left: 6px; font-weight: 700; }
+.bm-cmt-preview p { margin: 3px 0 0; font-size: 12.5px; color: var(--bm-text2); line-height: 1.4; }
+.bm-cmt-likes { font-size: 11.5px; color: var(--bm-text2); white-space: nowrap; }
+
+/* Portrait Featured P03 */
+.bm-feat-ios { background: #0B0B0D; color: #fff; }
+.bm-feat-amb { position: absolute; inset: -40px; filter: blur(48px) saturate(1.4); opacity: 0.42; pointer-events: none; }
+.bm-feat-amb svg { width: 100%; height: 100%; display: block; }
+.bm-feat-ios-top { position: relative; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 10px 20px; }
+.bm-feat-ios-top b { font-size: 20px; font-weight: 900; }
+.bm-feat-mid-video { position: relative; z-index: 2; margin: 130px 0 0; aspect-ratio: 16/9; background: #000; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+.bm-feat-mid-video svg { width: 100%; height: 100%; display: block; }
+.bm-swipe-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 700; background: rgba(0,0,0,0.5); padding: 4px 12px; border-radius: 99px; color: rgba(255,255,255,0.85); }
+.bm-feat-rail { position: absolute; right: 16px; bottom: 132px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.bm-frail-ava { position: relative; }
+.bm-frail-ava i { position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); width: 20px; height: 20px; border-radius: 50%; background: #FB7299; color: #fff; font-style: normal; font-size: 14px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+.bm-frail-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; color: #fff; font-size: 11px; font-weight: 700; }
+.bm-frail-btn svg { width: 26px; height: 26px; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.6)); }
+.bm-frail-btn.is-ext { color: #FB7299; }
+.bm-feat-botinfo { position: absolute; left: 20px; right: 86px; bottom: 96px; z-index: 4; }
+.bm-feat-owner { font-size: 14px; font-weight: 800; color: #FFB3C8; margin-bottom: 5px; }
+.bm-feat-vtitle { font-size: 16px; font-weight: 800; line-height: 1.35; }
+
+/* Portrait Dynamics & Live P04 */
+.bm-live-strip { display: flex; gap: 16px; overflow: hidden; padding: 4px 0 8px; }
+.bm-live-ava-item { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 66px; flex: none; }
+.bm-live-ava-item span { font-size: 11.5px; color: var(--bm-text2); font-weight: 600; white-space: nowrap; }
+.bm-live-ring { position: relative; padding: 3px; border-radius: 50%; border: 2.5px solid var(--bm-pink); }
+.bm-live-ring em { position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); background: var(--bm-pink); color: #fff; font-style: normal; font-size: 8.5px; font-weight: 900; padding: 1px 5px; border-radius: 99px; }
+.bm-live-dot-pill { background: var(--bm-pink); color: #fff; font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 99px; }
+
+/* Portrait My Hub P05 */
+.bm-hero-profile { display: flex; align-items: center; gap: 14px; background: var(--bm-elevated); padding: 16px; border-radius: 16px; margin-bottom: 14px; }
+.bm-hp-info b { font-size: 20px; font-weight: 900; color: var(--bm-pink); display: block; margin-bottom: 5px; }
+.bm-hp-tags { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--bm-text2); }
+.bm-hp-tags em { font-style: normal; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+.bm-hp-tags .lv { background: #F0A24A; color: #000; }
+.bm-hp-tags .vip { background: var(--bm-pink); color: #fff; }
+.bm-bento-2x2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+.bm-bento-tile { background: var(--bm-elevated); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.bm-bento-tile .ic { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: #fff; margin-bottom: 4px; }
+.bm-bento-tile .ic svg { width: 18px; height: 18px; }
+.bm-bento-tile .ic.blue { background: #00AEEC; } .bm-bento-tile .ic.pink { background: #FB7299; }
+.bm-bento-tile .ic.gold { background: #F0A24A; } .bm-bento-tile .ic.purp { background: #8B7CFF; }
+.bm-bento-tile b { font-size: 16px; font-weight: 800; }
+.bm-bento-tile span { font-size: 12px; color: var(--bm-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-ios-grouped { background: var(--bm-elevated); border-radius: 16px; overflow: hidden; }
+.bm-ig-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--bm-chip); font-size: 14px; }
+.bm-ig-row:last-child { border-bottom: none; }
+.bm-ig-row span:not(.bm-switch) { font-size: 12.5px; color: var(--bm-text2); font-weight: 600; }
+.bm-ig-row span.pink { color: var(--bm-pink); }
+
+/* Landscape Top Bar & Splits */
+.bm-land-topbar { position: relative; z-index: 3; height: 58px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+.bm-land-brand { display: flex; align-items: center; gap: 9px; font-size: 17px; }
+.bm-top-pill { display: flex; align-items: center; gap: 4px; background: var(--bm-glass); backdrop-filter: blur(20px); border: 1px solid var(--bm-glass-border); padding: 4px 6px; border-radius: 99px; box-shadow: 0 6px 18px rgba(0,0,0,0.16); }
+.bm-top-pill-item { padding: 6px 18px; border-radius: 99px; font-size: 13.5px; font-weight: 700; color: var(--bm-text2); }
+.bm-top-pill-item.is-active { background: var(--bm-pink); color: var(--bm-on-primary); }
+.bm-land-right { display: flex; align-items: center; gap: 10px; }
+.bm-pill-search { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 99px; background: var(--bm-floating); border: 1px solid var(--bm-glass-border); font-size: 12px; color: var(--bm-text2); }
+.bm-pill-search svg { width: 14px; height: 14px; }
+.bm-land-sub { display: flex; align-items: center; margin-bottom: 12px; }
+.bm-换 { font-size: 13px; font-weight: 700; color: var(--bm-text2); }
+
+.bm-land-split { flex: 1; display: flex; gap: 16px; padding: 8px 20px 18px; min-height: 0; }
+.bm-split-left { flex: 1.78; display: flex; flex-direction: column; min-width: 0; }
+.bm-split-right { flex: 1; background: var(--bm-elevated); border-radius: 16px; padding: 10px 14px 12px; display: flex; flex-direction: column; min-width: 0; }
+.bm-cmt-list { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 0; overflow: hidden; }
+.bm-cmt-row { display: flex; gap: 10px; align-items: flex-start; }
+.bm-cmt-body { flex: 1; min-width: 0; }
+.bm-cmt-user { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.bm-cmt-user em { font-style: normal; font-size: 9.5px; background: #F0A24A; color: #000; padding: 0 4px; border-radius: 3px; font-weight: 800; }
+.bm-cmt-user i { font-style: normal; font-size: 10px; background: rgba(251,114,153,0.18); color: var(--bm-pink); padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+.bm-cmt-body p { margin: 4px 0; font-size: 12.5px; line-height: 1.42; color: var(--bm-text); }
+.bm-cmt-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--bm-text3); }
+.bm-cmt-input { margin-top: auto; height: 38px; border-radius: 99px; background: var(--bm-panel); border: 1px solid var(--bm-chip); display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font-size: 12.5px; color: var(--bm-text3); }
+.bm-cmt-input em { font-style: normal; color: var(--bm-pink); font-weight: 800; }
+
+/* Live Chat L03 */
+.bm-lchat-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--bm-chip); font-size: 14px; }
+.bm-lchat-head span { font-size: 12px; color: var(--bm-text2); }
+.bm-sc-pin { background: linear-gradient(135deg, rgba(251,114,153,0.22), rgba(0,174,236,0.16)); border: 1px solid rgba(251,114,153,0.45); border-radius: 10px; padding: 9px 11px; margin: 10px 0; font-size: 12px; }
+.bm-sc-pin b { display: block; color: var(--bm-pink); margin-bottom: 2px; }
+.bm-lchat-list { flex: 1; display: flex; flex-direction: column; gap: 9px; overflow: hidden; padding-top: 4px; }
+.bm-lchat-msg { font-size: 12.5px; line-height: 1.4; }
+.bm-medal { display: inline-block; font-size: 9.5px; font-weight: 800; color: #fff; padding: 1px 6px; border-radius: 4px; margin-right: 5px; }
+.bm-lchat-msg b { color: var(--bm-text2); }
+
+/* Cinema Remote L04 */
+.bm-cinema-shell { background: radial-gradient(circle at 20% 20%, #3E1C2E 0%, #09090C 55%); color: #fff; }
+.bm-cin-topbar { display: flex; align-items: center; gap: 10px; padding: 6px 24px 12px; }
+.bm-cin-status { display: inline-flex; align-items: center; gap: 8px; background: rgba(76, 195, 138, 0.14); border: 1px solid rgba(76, 195, 138, 0.45); color: #8CE9B8; font-size: 12.5px; font-weight: 700; padding: 6px 14px; border-radius: 99px; }
+.bm-cin-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #4CC38A; display: block; }
+.bm-cin-grid { flex: 1; display: flex; gap: 20px; padding: 4px 24px 20px; min-height: 0; }
+.bm-cin-left { flex: 1.25; display: flex; flex-direction: column; justify-content: space-between; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 20px 24px; }
+.bm-cin-preview { display: flex; gap: 18px; align-items: center; }
+.bm-mon-bezel { position: relative; width: 230px; aspect-ratio: 16/9; border-radius: 10px; border: 3px solid #3A3A44; overflow: hidden; flex: none; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+.bm-mon-bezel svg { width: 100%; height: 100%; display: block; }
+.bm-mon-badge { position: absolute; top: 6px; left: 6px; background: #FB7299; color: #fff; font-size: 9.5px; font-weight: 900; padding: 2px 6px; border-radius: 4px; }
+.bm-cin-now em { font-style: normal; font-size: 11px; font-weight: 800; color: #FB7299; text-transform: uppercase; letter-spacing: 0.6px; }
+.bm-cin-now h3 { margin: 5px 0; font-size: 19px; font-weight: 900; line-height: 1.3; }
+.bm-cin-now p { margin: 0; font-size: 12.5px; color: #B3B3B3; }
+.bm-cin-scrub { margin: 8px 0; }
+.bm-cin-times { display: flex; justify-content: space-between; font-size: 12px; font-family: ui-monospace, monospace; color: #B3B3B3; margin-top: 8px; }
+.bm-cin-transport { display: flex; align-items: center; justify-content: center; gap: 36px; margin: 6px 0; }
+.bm-t-jump { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,0.08); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
+.bm-t-play { width: 82px; height: 82px; border-radius: 50%; background: #FB7299; color: #000; display: inline-flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 900; box-shadow: 0 12px 28px rgba(251,114,153,0.42); }
+.bm-cin-vol { display: flex; align-items: center; gap: 12px; color: #B3B3B3; font-size: 12.5px; }
+.bm-cin-vol svg { width: 18px; height: 18px; flex: none; }
+.bm-vol-track { flex: 1; height: 6px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; }
+.bm-vol-track i { display: block; height: 100%; background: #fff; border-radius: 99px; }
+.bm-cin-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 8px; }
+.bm-cpill { text-align: center; padding: 10px 8px; border-radius: 12px; background: rgba(255,255,255,0.07); font-size: 12.5px; font-weight: 700; color: #D4D4D8; }
+.bm-cpill.is-on { background: rgba(251,114,153,0.2); border: 1px solid rgba(251,114,153,0.55); color: #FFD1DF; }
+.bm-cin-right { flex: 0.95; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 12px 16px; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Design System Sheet DS-01 */
+.bm-ds-wrap { padding: 26px 32px; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 16px; background: var(--bm-panel); }
+.bm-ds-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--bm-elevated); padding-bottom: 14px; }
+.bm-ds-kicker { font-size: 11px; font-weight: 900; letter-spacing: 1px; color: var(--bm-pink); }
+.bm-ds-head h2 { margin: 4px 0 0; font-size: 24px; font-weight: 900; }
+.bm-ds-badges { display: flex; gap: 8px; }
+.bm-ds-badges span { background: var(--bm-chip); padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 700; font-family: ui-monospace, monospace; }
+.bm-ds-grid-top { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; }
+.bm-ds-card { background: var(--bm-elevated); border-radius: 14px; padding: 16px 18px; }
+.bm-ds-card h3 { margin: 0 0 12px; font-size: 15px; font-weight: 800; }
+.bm-swatch-cols { display: flex; flex-direction: column; gap: 12px; }
+.bm-sw-sub { font-size: 11.5px; color: var(--bm-text2); font-weight: 700; margin-bottom: 6px; }
+.bm-sw-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.bm-sw-row i { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--bm-line); display: inline-block; }
+.bm-sw-row b { font-size: 11.5px; }
+.bm-sw-row span { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--bm-text3); margin-right: 6px; }
+
+.bm-density-compare { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.bm-dc-col { background: var(--bm-panel); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--bm-chip); }
+.bm-dc-col.good { border-color: rgba(251,114,153,0.45); }
+.bm-dc-title { font-size: 12px; font-weight: 800; }
+.bm-dc-col p { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--bm-text2); }
+.bm-dc-frame { background: #09090B; border-radius: 8px; padding: 8px; height: 118px; display: flex; flex-direction: column; justify-content: center; gap: 5px; border: 2px solid #2C2C30; }
+.bm-dc-col.bad .bm-dc-frame { padding: 12px; border-color: #000; }
+.bm-dc-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.bm-dc-4 i { aspect-ratio: 16/9; background: #2D3244; border-radius: 2px; display: block; }
+.bm-dc-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.bm-dc-2 i { aspect-ratio: 16/9; background: linear-gradient(135deg, #FB7299, #4361EE); border-radius: 4px; display: block; }
+.bm-dc-top-pill { width: 65%; height: 9px; margin: 0 auto 3px; border-radius: 99px; background: rgba(251,114,153,0.75); }
+.bm-dc-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.bm-dc-3 i { aspect-ratio: 16/9; background: linear-gradient(135deg, #00AEEC, #FB7299); border-radius: 4px; display: block; }
+
+.bm-comp-showcase { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.bm-comp-item { background: var(--bm-panel); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.bm-comp-lbl { font-size: 11.5px; font-weight: 700; color: var(--bm-text2); }
+.bm-rem-play { width: 38px; height: 38px; border-radius: 50%; background: var(--bm-pink); color: var(--bm-on-primary); display: inline-flex; align-items: center; justify-content: center; font-weight: 900; }
+
+/* Redline Annotation Layer */
+.bm-redlines { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.18s ease; z-index: 20; background: rgba(0, 174, 236, 0.04); }
+.show-redlines .bm-redlines { opacity: 1; }
+.bm-rl-tag { position: absolute; transform: translate(-50%, -50%); background: rgba(24, 25, 28, 0.92); color: #fff; border: 1.5px solid #FB7299; padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 800; box-shadow: 0 6px 18px rgba(0,0,0,0.45); white-space: nowrap; }
+.bm-rl-tag::before { content: "◆ "; color: #FB7299; }
+
+/* Phase 2 Engineering Specs, Single-Intent Cards, Interactive Drawer & Fullscreen Spec */
+.bm-plain-meta { pointer-events: none; color: var(--bm-text3); }
+.bm-more-btn { margin-left: auto; width: 32px; height: 28px; border-radius: 8px; background: var(--bm-chip); color: var(--bm-text2); font-weight: 900; letter-spacing: 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 12px; }
+.bm-side-touch { padding: 5px 6px; border-radius: 10px; background: var(--bm-panel); }
+.bm-side-vthumb.lg { width: 132px; border-radius: 8px; }
+.bm-grabber-pill { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); width: 36px; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.42); z-index: 4; }
+.bm-p-left-bar { display: inline-flex; align-items: center; gap: 5px; }
+.bm-p-left-bar span { width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,0.52); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
+.bm-p-left-bar em { font-style: normal; font-size: 11px; color: rgba(255,255,255,0.72); font-weight: 700; margin-left: 2px; }
+.bm-heat-svg { width: 100%; height: 14px; display: block; margin-bottom: -4px; }
+.bm-up-hero-tap { background: var(--bm-elevated); padding: 8px 12px; border-radius: 12px; border: 1px solid var(--bm-chip); }
+.bm-seg-bar span[data-pane] { cursor: pointer; }
+.bm-drawer-pane { display: none; flex: 1; flex-direction: column; min-height: 0; padding-top: 8px; }
+.bm-drawer-pane.is-on { display: flex; }
+.bm-side-tip { font-size: 11px; color: var(--bm-pink); background: rgba(251,114,153,0.1); border: 1px dashed rgba(251,114,153,0.4); border-radius: 8px; padding: 5px 9px; margin-bottom: 8px; font-weight: 700; }
+.bm-ep-list { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.bm-ep-item { display: flex; align-items: center; gap: 10px; background: var(--bm-panel); padding: 10px 12px; border-radius: 10px; font-size: 12.5px; }
+.bm-ep-item.is-on { border: 1.5px solid var(--bm-pink); background: rgba(251,114,153,0.12); }
+.bm-ep-item span { font-family: ui-monospace, monospace; font-weight: 800; color: var(--bm-pink); }
+.bm-ep-item b { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-ep-item em { font-style: normal; font-size: 11px; color: var(--bm-text3); font-family: ui-monospace, monospace; }
+.bm-cin-airplay { display: inline-flex; align-items: center; gap: 7px; background: rgba(0,174,236,0.16); border: 1px solid rgba(0,174,236,0.5); color: #8CE2FF; padding: 6px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 700; }
+.bm-cin-airplay svg { width: 15px; height: 15px; }
+.bm-cpill svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
+.bm-story-tip { position: absolute; left: 32%; top: -54px; transform: translateX(-50%); width: 104px; background: #141418; border: 1.5px solid rgba(255,255,255,0.28); border-radius: 7px; overflow: hidden; box-shadow: 0 8px 20px rgba(0,0,0,0.65); text-align: center; }
+.bm-story-tip svg { width: 100%; aspect-ratio: 16/9; display: block; }
+.bm-story-tip span { display: block; font-size: 10px; font-family: ui-monospace, monospace; font-weight: 800; padding: 1px 0; color: #fff; }
+
+/* SPEC-01 & SPEC-02 Styles */
+.bm-spec-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.bm-spec-bad { border: 1.5px solid rgba(255,95,87,0.45); }
+.bm-spec-good { border: 1.5px solid rgba(76,195,138,0.55); }
+.bm-spec-lead { margin: 0 0 10px; font-size: 12px; color: var(--bm-text2); line-height: 1.45; }
+.bm-spec-demo-list { display: flex; flex-direction: column; gap: 8px; }
+.bm-spec-row.bad { display: flex; gap: 10px; align-items: center; background: var(--bm-panel); padding: 6px 8px; border-radius: 10px; border: 1px solid var(--bm-chip); }
+.bm-trap-link { display: inline-block; margin-top: 3px; font-size: 11px !important; color: #FF6B6B !important; border: 1px dashed #FF6B6B; background: rgba(255,95,87,0.12); padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+.bm-spec-paths { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; font-size: 11.5px; color: var(--bm-text2); background: var(--bm-panel); padding: 9px 11px; border-radius: 9px; }
+.bm-spec-paths b { color: var(--bm-pink); }
+.bm-spec-bot-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+.bm-spec-kv { display: flex; flex-direction: column; gap: 9px; }
+.bm-spec-kv > div { display: flex; align-items: center; gap: 12px; background: var(--bm-panel); padding: 9px 12px; border-radius: 9px; font-size: 12px; color: var(--bm-text2); }
+.bm-spec-kv b { font-family: ui-monospace, monospace; font-size: 13px; width: 92px; flex: none; }
+.bm-spec-kv b.pink { color: var(--bm-pink); } .bm-spec-kv b.blue { color: var(--bm-blue); }
+.bm-icon-audit { display: flex; flex-direction: column; gap: 10px; }
+.bm-ia-row { display: flex; align-items: center; gap: 12px; background: var(--bm-panel); padding: 10px 12px; border-radius: 9px; }
+.bm-ia-row b { display: block; font-size: 13px; }
+.bm-ia-row span { font-size: 11.5px; color: var(--bm-text2); }
+.bm-ia-ic { width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex: none; }
+.bm-ia-ic.blue { background: #00AEEC; } .bm-ia-ic.pink { background: #FB7299; }
+.bm-ia-ic svg { width: 18px; height: 18px; }
+
+.bm-budget-rows { display: flex; flex-direction: column; gap: 9px; margin-bottom: 14px; }
+.bm-brow { display: grid; grid-template-columns: 175px 1fr 185px; align-items: center; gap: 12px; font-size: 12px; }
+.bm-brow > span { font-size: 11.5px; color: var(--bm-text2); font-family: ui-monospace, monospace; }
+.bm-bbar { display: flex; align-items: center; gap: 4px; background: var(--bm-panel); padding: 5px; border-radius: 8px; border: 1px solid var(--bm-chip); }
+.bm-bbar i { font-style: normal; font-size: 10.5px; font-weight: 800; color: #fff; padding: 4px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-bbar em { margin-left: auto; font-style: normal; font-size: 10.5px; font-weight: 800; color: #4CC38A; padding-right: 4px; white-space: nowrap; }
+.bm-stress-pair { display: flex; gap: 14px; }
+.bm-stress-box { flex: 1; background: #0B0B0D; border-radius: 10px; padding: 10px 12px; color: #fff; display: flex; flex-direction: column; gap: 10px; border: 1px solid #2D2D34; }
+.bm-stress-cap { font-size: 11px; color: #A1A1AA; font-weight: 700; }
+.bm-stress-bar { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.06); padding: 6px 8px; border-radius: 8px; }
+.bm-drift-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bm-drift-col { background: var(--bm-panel); border-radius: 10px; padding: 12px 14px; border: 1px solid var(--bm-chip); }
+.bm-drift-col.bad { border-color: rgba(255,95,87,0.45); } .bm-drift-col.good { border-color: rgba(76,195,138,0.5); }
+.bm-drift-col ul { margin: 8px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--bm-text2); }
+.bm-drift-col code { font-family: ui-monospace, monospace; background: var(--bm-chip); color: var(--bm-pink); padding: 1px 4px; border-radius: 4px; font-size: 11px; }
+
+/* Portrait P06 Search + Space Preview */
+.bm-sec-divider { display: flex; align-items: center; justify-content: center; margin: 12px 0 10px; font-size: 11px; font-weight: 800; color: var(--bm-pink); }
+.bm-sec-divider span { background: rgba(251,114,153,0.14); padding: 4px 12px; border-radius: 99px; border: 1px solid rgba(251,114,153,0.35); }
+.bm-space-card { background: var(--bm-elevated); border-radius: 16px; overflow: hidden; border: 1px solid var(--bm-chip); }
+.bm-space-ban { height: 76px; overflow: hidden; }
+.bm-space-ban svg { width: 100%; height: 100%; display: block; }
+.bm-space-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-top: -20px; position: relative; }
+.bm-space-head b { display: block; font-size: 15px; }
+.bm-space-head span { font-size: 11.5px; color: var(--bm-text2); }
+
+/* Landscape Fullscreen L05 */
+.bm-fs-shell { background: #000; color: #fff; }
+.bm-fs-topbar { position: relative; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 18px; }
+.bm-fs-iconbtn { width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.52); border: 1px solid rgba(255,255,255,0.16); display: inline-flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; color: #fff; flex: none; }
+.bm-fs-header { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 380px; }
+.bm-fs-header b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-fs-header span { font-size: 12px; color: rgba(255,255,255,0.68); white-space: nowrap; }
+.bm-fs-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.bm-fs-zones { position: relative; z-index: 3; flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 28px 110px; pointer-events: none; }
+.bm-zone-top { text-align: center; background: rgba(251,114,153,0.16); border: 1.5px dashed rgba(251,114,153,0.65); color: #FFD1DF; border-radius: 12px; padding: 14px; font-size: 13px; font-weight: 800; }
+.bm-zone-mid { flex: 1; display: grid; grid-template-columns: 3fr 4fr 3fr; gap: 12px; }
+.bm-zone-box { border-radius: 14px; border: 1.5px dashed rgba(255,255,255,0.35); background: rgba(0,0,0,0.36); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 14px; }
+.bm-zone-box.left { border-color: rgba(255,224,102,0.55); }
+.bm-zone-box.center { border-color: rgba(251,114,153,0.65); }
+.bm-zone-box.right { border-color: rgba(0,174,236,0.6); }
+.bm-zone-box b { font-size: 16px; }
+.bm-zone-box span { font-size: 12.5px; color: rgba(255,255,255,0.84); line-height: 1.4; }
+.bm-anchor-badge { margin-top: 6px; font-style: normal; font-size: 11.5px; font-weight: 800; background: rgba(76,195,138,0.22); border: 1px solid #4CC38A; color: #8CE9B8; padding: 4px 10px; border-radius: 99px; }
+
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-knit-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE6EE"/>
+      <stop offset="55%" stop-color="#FFD4E3"/>
+      <stop offset="100%" stop-color="#DDF1FF"/>
+    </linearGradient>
+    <linearGradient id="g-knit-body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF8CB0"/>
+      <stop offset="60%" stop-color="#FB7299"/>
+      <stop offset="100%" stop-color="#F25B88"/>
+    </linearGradient>
+    <linearGradient id="g-knit-screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFDF9"/>
+      <stop offset="100%" stop-color="#FFF0F5"/>
+    </linearGradient>
+    <linearGradient id="g-t1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C2447"/><stop offset="55%" stop-color="#1E6091"/><stop offset="100%" stop-color="#52B69A"/>
+    </linearGradient>
+    <linearGradient id="g-t2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#181826"/><stop offset="50%" stop-color="#434A6E"/><stop offset="100%" stop-color="#D8E2DC"/>
+    </linearGradient>
+    <linearGradient id="g-t3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF9E6D"/><stop offset="42%" stop-color="#2299AA"/><stop offset="100%" stop-color="#073B4C"/>
+    </linearGradient>
+    <linearGradient id="g-t4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4A1C07"/><stop offset="55%" stop-color="#B07D2B"/><stop offset="100%" stop-color="#F3C669"/>
+    </linearGradient>
+    <linearGradient id="g-t5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D94826"/><stop offset="55%" stop-color="#F4A236"/><stop offset="100%" stop-color="#FFE066"/>
+    </linearGradient>
+    <linearGradient id="g-t6" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2B0B1E"/><stop offset="55%" stop-color="#B51748"/><stop offset="100%" stop-color="#4CC9F0"/>
+    </linearGradient>
+    <linearGradient id="g-t7" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0F1D"/><stop offset="50%" stop-color="#1F3A60"/><stop offset="100%" stop-color="#FB7299"/>
+    </linearGradient>
+    <linearGradient id="g-t8" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1D1135"/><stop offset="50%" stop-color="#4C2E7B"/><stop offset="100%" stop-color="#FF9F68"/>
+    </linearGradient>
+    <linearGradient id="g-t9" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3E1F0D"/><stop offset="55%" stop-color="#9A481E"/><stop offset="100%" stop-color="#F6BD60"/>
+    </linearGradient>
+    <linearGradient id="g-t10" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1A759F"/><stop offset="49%" stop-color="#48CAE4"/><stop offset="51%" stop-color="#F77F00"/><stop offset="100%" stop-color="#D62828"/>
+    </linearGradient>
+    <linearGradient id="g-t11" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111317"/><stop offset="60%" stop-color="#2D2A24"/><stop offset="100%" stop-color="#C9A24B"/>
+    </linearGradient>
+    <linearGradient id="g-t12" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B091E"/><stop offset="55%" stop-color="#31174A"/><stop offset="100%" stop-color="#00AEEC"/>
+    </linearGradient>
+    <radialGradient id="g-glow-pink" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0%" stop-color="#FB7299" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#FB7299" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g-glow-cyan" cx="0.65" cy="0.35" r="0.55">
+      <stop offset="0%" stop-color="#00AEEC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#00AEEC" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Knitted Pink/Blue Bilibili TV Logo -->
+  <symbol id="knitted-logo" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="15" fill="url(#g-knit-bg)"/>
+    <line x1="21" y1="10" x2="27" y2="19" stroke="#FB7299" stroke-width="4" stroke-linecap="round"/>
+    <line x1="43" y1="10" x2="37" y2="19" stroke="#53B8E8" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="20.5" cy="9.5" r="2.6" fill="#FB7299"/>
+    <circle cx="43.5" cy="9.5" r="2.6" fill="#53B8E8"/>
+    <rect x="11" y="18" width="42" height="33" rx="10" fill="url(#g-knit-body)" stroke="#FFFFFF" stroke-width="1.5" stroke-opacity="0.55"/>
+    <rect x="16" y="23" width="32" height="22" rx="6.5" fill="url(#g-knit-screen)"/>
+    <path d="M23 32 Q25.5 29 28 32" fill="none" stroke="#36272C" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M36 32 Q38.5 29 41 32" fill="none" stroke="#36272C" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M29 37 Q32 39.5 35 37" fill="none" stroke="#FB7299" stroke-width="2" stroke-linecap="round"/>
+    <rect x="19" y="51" width="7" height="4" rx="2" fill="#53B8E8"/>
+    <rect x="38" y="51" width="7" height="4" rx="2" fill="#FB7299"/>
+  </symbol>
+
+  <!-- Thumbnails (16:9 320x180) -->
+  <symbol id="thumb-1" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t1)"/>
+    <rect x="18" y="22" width="78" height="114" rx="6" fill="#D62828" opacity="0.88" transform="rotate(-4 57 79)"/>
+    <rect x="224" y="20" width="78" height="114" rx="6" fill="#E63946" opacity="0.85" transform="rotate(4 263 77)"/>
+    <circle cx="160" cy="76" r="48" fill="url(#g-glow-cyan)"/>
+    <circle cx="160" cy="64" r="22" fill="#F4C7A1"/>
+    <path d="M132 124 Q160 92 188 124 L194 148 L126 148 Z" fill="#1D2D44"/>
+    <ellipse cx="160" cy="146" rx="64" ry="11" fill="#00AEEC" opacity="0.9"/>
+    <ellipse cx="160" cy="144" rx="52" ry="7" fill="#FFFFFF" opacity="0.7"/>
+    <rect x="20" y="138" width="94" height="22" rx="5" fill="#000" fill-opacity="0.55"/>
+    <text x="28" y="153" fill="#FFD166" font-size="11" font-weight="800" font-family="system-ui,sans-serif">会飞的滑板！</text>
+  </symbol>
+
+  <symbol id="thumb-2" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t2)"/>
+    <polygon points="80,0 140,180 40,180" fill="#FFF" opacity="0.14"/>
+    <polygon points="240,0 280,180 180,180" fill="#FFF" opacity="0.14"/>
+    <g fill="#12141E" opacity="0.85">
+      <circle cx="72" cy="74" r="11"/><rect x="60" y="88" width="24" height="58" rx="8"/>
+      <circle cx="116" cy="70" r="11"/><rect x="104" y="84" width="24" height="62" rx="8"/>
+      <circle cx="160" cy="66" r="12"/><rect x="147" y="81" width="26" height="65" rx="8"/>
+      <circle cx="204" cy="70" r="11"/><rect x="192" y="84" width="24" height="62" rx="8"/>
+      <circle cx="248" cy="74" r="11"/><rect x="236" y="88" width="24" height="58" rx="8"/>
+    </g>
+    <text x="160" y="156" text-anchor="middle" fill="#FFF" font-size="22" font-weight="900" letter-spacing="4" font-family="system-ui,sans-serif">NEON</text>
+  </symbol>
+
+  <symbol id="thumb-3" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t3)"/>
+    <circle cx="255" cy="40" r="24" fill="#FFE5A3" opacity="0.85"/>
+    <path d="M0 95 Q80 85 160 95 T320 92 L320 180 L0 180 Z" fill="#0B5563" opacity="0.72"/>
+    <rect x="40" y="96" width="240" height="54" rx="14" fill="#F4F6F7" opacity="0.92"/>
+    <ellipse cx="105" cy="120" rx="52" ry="15" fill="#465D73"/>
+    <ellipse cx="168" cy="123" rx="46" ry="11" fill="#8D99AE"/>
+    <ellipse cx="222" cy="121" rx="34" ry="13" fill="#EF6F6C"/>
+    <rect x="18" y="18" width="128" height="24" rx="6" fill="#000" fill-opacity="0.5"/>
+    <text x="26" y="34" fill="#FFF" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">斐济深海大马鲛</text>
+  </symbol>
+
+  <symbol id="thumb-4" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t4)"/>
+    <circle cx="160" cy="86" r="56" fill="#FDE49E" opacity="0.25"/>
+    <ellipse cx="160" cy="108" rx="58" ry="44" fill="#D99B4E"/>
+    <circle cx="160" cy="80" r="34" fill="#F2C88B"/>
+    <polygon points="132,54 142,32 154,50" fill="#C97D2C"/>
+    <polygon points="188,54 178,32 166,50" fill="#C97D2C"/>
+    <rect x="122" y="38" width="76" height="18" rx="4" fill="#F9C74F" stroke="#5A3306" stroke-width="2"/>
+    <text x="160" y="160" text-anchor="middle" fill="#FFE066" font-size="24" font-weight="900" font-family="system-ui,sans-serif">朱棣</text>
+  </symbol>
+
+  <symbol id="thumb-5" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t5)"/>
+    <polygon points="48,148 160,64 272,148" fill="#FFF3B0" stroke="#D97706" stroke-width="6"/>
+    <circle cx="140" cy="116" r="11" fill="#C1121F"/>
+    <circle cx="176" cy="122" r="12" fill="#C1121F"/>
+    <circle cx="158" cy="96" r="9" fill="#C1121F"/>
+    <circle cx="112" cy="134" r="10" fill="#C1121F"/>
+    <circle cx="206" cy="134" r="10" fill="#C1121F"/>
+    <rect x="26" y="14" width="268" height="44" rx="8" fill="#18191C" fill-opacity="0.72"/>
+    <text x="160" y="45" text-anchor="middle" fill="#FFE066" font-size="28" font-weight="900" font-family="system-ui,sans-serif">美国最肥 50斤</text>
+  </symbol>
+
+  <symbol id="thumb-6" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t6)"/>
+    <polygon points="0,180 138,24 162,180" fill="#D90429" opacity="0.88"/>
+    <polygon points="154,180 244,30 320,180" fill="#1D3557" opacity="0.9"/>
+    <circle cx="105" cy="84" r="28" fill="#FFD6BA"/>
+    <path d="M74 66 Q105 38 136 66 L142 104 L68 104 Z" fill="#C1121F"/>
+    <rect x="195" y="64" width="54" height="72" rx="10" fill="#FB5607" opacity="0.85"/>
+    <text x="20" y="34" fill="#FFF" font-size="13" font-weight="900" font-family="system-ui,sans-serif">CG REMAKE · 4K</text>
+  </symbol>
+
+  <symbol id="thumb-7" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t7)"/>
+    <rect x="96" y="26" width="128" height="128" rx="18" fill="#182238" stroke="#00AEEC" stroke-width="2.5"/>
+    <rect x="114" y="44" width="92" height="92" rx="10" fill="#0E1526" stroke="#FB7299" stroke-width="1.5"/>
+    <text x="160" y="88" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="900" font-family="system-ui,sans-serif">A20</text>
+    <text x="160" y="108" text-anchor="middle" fill="#FB7299" font-size="12" font-weight="800" font-family="ui-monospace,monospace">PRO · 2nm</text>
+    <text x="160" y="168" text-anchor="middle" fill="#A5F3FC" font-size="11" font-weight="700" font-family="system-ui,sans-serif">iPad mini 8 实测</text>
+  </symbol>
+
+  <symbol id="thumb-8" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t8)"/>
+    <path d="M0 120 Q85 95 165 122 T320 110 L320 180 L0 180 Z" fill="#120B24" opacity="0.7"/>
+    <path d="M40 135 Q165 65 288 44" fill="none" stroke="#FFBE0B" stroke-width="4" stroke-linecap="round"/>
+    <polygon points="274,38 298,42 280,54" fill="#FFF"/>
+    <circle cx="152" cy="84" r="10" fill="#FFE5D9"/>
+    <path d="M138 110 L152 94 L172 114" fill="none" stroke="#FFF" stroke-width="5" stroke-linecap="round"/>
+    <text x="20" y="34" fill="#FFBE0B" font-size="14" font-weight="900" font-family="system-ui,sans-serif">御剑飞行 · 943万</text>
+  </symbol>
+
+  <symbol id="thumb-9" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t9)"/>
+    <circle cx="160" cy="84" r="65" fill="url(#g-glow-pink)"/>
+    <ellipse cx="98" cy="116" rx="28" ry="34" fill="#E07A5F"/>
+    <rect x="93" y="42" width="10" height="58" rx="4" fill="#3D405B"/>
+    <circle cx="222" cy="120" r="28" fill="#F2CC8F" stroke="#3D405B" stroke-width="5"/>
+    <circle cx="160" cy="82" r="24" fill="#FFD6BA"/>
+    <text x="160" y="164" text-anchor="middle" fill="#FFF" font-size="16" font-weight="900" font-family="system-ui,sans-serif">5种乐器 · 24小时挑战</text>
+  </symbol>
+
+  <symbol id="thumb-10" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t10)"/>
+    <circle cx="88" cy="92" r="38" fill="#FFF" opacity="0.9"/>
+    <circle cx="232" cy="92" r="38" fill="#FFE5B4" opacity="0.9"/>
+    <polygon points="160,12 142,96 172,96 150,168" fill="#FFE066"/>
+    <text x="88" y="156" text-anchor="middle" fill="#FFF" font-size="13" font-weight="900" font-family="system-ui,sans-serif">1000 CATS</text>
+    <text x="232" y="156" text-anchor="middle" fill="#FFF" font-size="13" font-weight="900" font-family="system-ui,sans-serif">1000 DOGS</text>
+  </symbol>
+
+  <symbol id="thumb-11" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t11)"/>
+    <circle cx="160" cy="76" r="46" fill="none" stroke="#E9C46A" stroke-width="3" opacity="0.75"/>
+    <polygon points="0,180 90,78 165,135 235,68 320,180" fill="#0B0C0E" opacity="0.88"/>
+    <rect x="155" y="34" width="10" height="112" rx="4" fill="#E9C46A" transform="rotate(14 160 90)"/>
+    <text x="20" y="34" fill="#E9C46A" font-size="14" font-weight="900" font-family="system-ui,sans-serif">黑神话 · 全剧情拉片</text>
+  </symbol>
+
+  <symbol id="thumb-12" viewBox="0 0 320 180">
+    <rect width="320" height="180" fill="url(#g-t12)"/>
+    <rect x="26" y="24" width="44" height="106" fill="#181838"/><rect x="82" y="14" width="54" height="116" fill="#231942"/>
+    <rect x="180" y="28" width="48" height="102" fill="#1E2749"/><rect x="242" y="18" width="52" height="112" fill="#273057"/>
+    <rect x="42" y="42" width="18" height="58" rx="3" fill="#FB7299" opacity="0.85"/>
+    <rect x="204" y="48" width="16" height="46" rx="3" fill="#00AEEC" opacity="0.9"/>
+    <rect x="0" y="130" width="320" height="50" fill="#0A0918" opacity="0.8"/>
+    <ellipse cx="64" cy="154" rx="32" ry="6" fill="#FB7299" opacity="0.45"/>
+    <ellipse cx="218" cy="156" rx="38" ry="6" fill="#00AEEC" opacity="0.45"/>
+    <text x="160" y="162" text-anchor="middle" fill="#FFF" font-size="12" font-weight="800" font-family="system-ui,sans-serif">TOKYO RAIN · 4K 60FPS</text>
+  </symbol>
+
+  <!-- Crisp UI Icons -->
+  <symbol id="ic-home" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2L3 10.5v9.8c0 .9.7 1.7 1.7 1.7H9.5v-6.5h5V22h4.8c1 0 1.7-.8 1.7-1.7v-9.8L12 3.2z"/></symbol>
+  <symbol id="ic-featured" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10,9 16,12 10,15" fill="currentColor"/></symbol>
+  <symbol id="ic-dyn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M7.5 16.5a6.5 6.5 0 0 1 0-9m9 0a6.5 6.5 0 0 1 0 9M4.5 19.5a10.5 10.5 0 0 1 0-15m15 0a10.5 10.5 0 0 1 0 15"/></symbol>
+  <symbol id="ic-live" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></symbol>
+  <symbol id="ic-me" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.8 19.5c1.5-3.3 4.3-4.7 7.2-4.7s5.7 1.4 7.2 4.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="ic-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M18 15v-4.5a6 6 0 1 0-12 0V15l-2 2.5h16L18 15zm-4.2 4a2 2 0 0 1-3.6 0"/></symbol>
+  <symbol id="ic-dl" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 8v7m-3-2.5l3 3 3-3"/></symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M15.5 15.5L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2.8l1.4 2.3 2.7-.3.5 2.7 2.5 1-.8 2.6 1.7 2.1-1.7 2.1.8 2.6-2.5 1-.5 2.7-2.7-.3L12 21.2l-1.4-2.3-2.7.3-.5-2.7-2.5-1 .8-2.6-1.7-2.1 1.7-2.1-.8-2.6 2.5-1 .5-2.7 2.7.3z"/></symbol>
+  <symbol id="ic-tv" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="12.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 20.5h9M12 17v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="ic-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="11.5" y="10.5" width="7" height="5" rx="1" fill="currentColor"/></symbol>
+  <symbol id="ic-play" viewBox="0 0 24 24"><polygon points="7,5 19.5,12 7,19" fill="currentColor"/></symbol>
+  <symbol id="ic-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="ic-like" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M7 10.5v9H4v-9h3zm0 0l4.2-6.4c.7-1 2.3-.5 2.3.8V9h5.3c1.2 0 2 1.1 1.7 2.2l-1.5 6.3c-.2.9-1 1.5-2 1.5H7"/></symbol>
+  <symbol id="ic-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 9h7M12 9v7M9 13h6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="ic-fav" viewBox="0 0 24 24"><polygon fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" points="12,3.5 14.7,9 20.8,9.8 16.4,14 17.5,20 12,17.1 6.5,20 7.6,14 3.2,9.8 9.3,9"/></symbol>
+  <symbol id="ic-comment" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 17 17h-5.8L7 20.5V17A2.5 2.5 0 0 1 4.5 14.5z"/></symbol>
+  <symbol id="ic-danmaku" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6.5 9.5h6M10.5 13.5h7M6.5 13.5h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="ic-full" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8.5 4.5H4.5v4M15.5 4.5h4v4M8.5 19.5H4.5v-4M15.5 19.5h4v-4"/></symbol>
+  <symbol id="ic-vol" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16.2 8.8a4.5 4.5 0 0 1 0 6.4m2.8-9a8.2 8.2 0 0 1 0 11.6"/></symbol>
+  <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="ic-watchlater" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M6 4.5h12M4.5 7.5h15"/><rect x="3.5" y="10" width="17" height="10.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10.5,12.8 15.2,15.3 10.5,17.8" fill="currentColor"/></symbol>
+  <symbol id="ic-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/></symbol>
+  <symbol id="ic-airplay" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7.5 17.5a6.5 6.5 0 1 1 9 0M10 14.8a3.2 3.2 0 1 1 4 0"/><polygon points="12,15.5 8,20.5 16,20.5" fill="currentColor"/></symbol>
+  <symbol id="ic-sparkles" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></symbol>
+</svg>
+<div class="fg-app">
+  <div class="fg-top">
+    <div class="fg-brand"><svg><use href="#knitted-logo"></use></svg><span>BiliMac Figma UI 画板</span></div>
+    <div class="fg-pill-grp">
+      <button class="fg-tbtn is-on" id="th-dark">深色 Dark</button>
+      <button class="fg-tbtn" id="th-light">浅色 Light</button>
+    </div>
+    <button class="fg-tbtn is-blue" id="btn-redline">📐 尺寸标注 Redlines</button>
+    <button class="fg-tbtn" id="btn-comment">💬 批注模式（点击画板打点）</button>
+    <div style="flex:1"></div>
+    <div class="fg-pill-grp">
+      <button class="fg-tbtn" id="z-out">－</button>
+      <span class="fg-zoom-lbl" id="z-lbl">36%</span>
+      <button class="fg-tbtn" id="z-in">＋</button>
+      <button class="fg-tbtn" id="z-fit">总览 Fit</button>
+      <button class="fg-tbtn" id="z-100">100%</button>
+    </div>
+  </div>
+  <div class="fg-body">
+    <aside class="fg-left">
+      <div class="fg-panel-title">画板图层 Layers (18)</div>
+      <div class="fg-layer-sec">0. 规范与密度对比</div><button class="fg-layer-btn" data-jump="DS-01"><span class="fg-layer-tag">DS-01</span><span class="fg-layer-name">Design Tokens &amp; 核心组件对比</span></button><div class="fg-layer-sec">0. 规范与契约</div><button class="fg-layer-btn" data-jump="SPEC-01"><span class="fg-layer-tag">SPEC-01</span><span class="fg-layer-name">SPEC-01 · 触控单一意图与防误触规范</span></button><button class="fg-layer-btn" data-jump="SPEC-02"><span class="fg-layer-tag">SPEC-02</span><span class="fg-layer-name">SPEC-02 · 断点像素预算与零位移显隐契约</span></button><div class="fg-layer-sec">1. macOS 原版基准</div><button class="fg-layer-btn" data-jump="Mac-01"><span class="fg-layer-tag">Mac-01</span><span class="fg-layer-name">macOS 首页推荐 (1280×800)</span></button><button class="fg-layer-btn" data-jump="Mac-02"><span class="fg-layer-tag">Mac-02</span><span class="fg-layer-name">macOS 视频详情与弹幕 (1280×800)</span></button><button class="fg-layer-btn" data-jump="Mac-03"><span class="fg-layer-tag">Mac-03</span><span class="fg-layer-name">macOS 精选沉浸流 (1280×800)</span></button><button class="fg-layer-btn" data-jump="Mac-04"><span class="fg-layer-tag">Mac-04</span><span class="fg-layer-name">macOS 设置页 (1280×800)</span></button><div class="fg-layer-sec">2. iPad mini 竖屏重构</div><button class="fg-layer-btn" data-jump="iPad-P01"><span class="fg-layer-tag">iPad-P01</span><span class="fg-layer-name">竖屏 · 首页推荐 (744×1133 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-P02"><span class="fg-layer-tag">iPad-P02</span><span class="fg-layer-name">竖屏 · 视频详情吸顶播放 (744×1133 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-P03"><span class="fg-layer-tag">iPad-P03</span><span class="fg-layer-name">竖屏 · 精选沉浸刷视频 (744×1133 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-P04"><span class="fg-layer-tag">iPad-P04</span><span class="fg-layer-name">竖屏 · 动态与直播发现 (744×1133 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-P05"><span class="fg-layer-tag">iPad-P05</span><span class="fg-layer-name">竖屏 · 我的空间与触控设置 (744×1133 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-P06"><span class="fg-layer-tag">iPad-P06</span><span class="fg-layer-name">竖屏 · 搜索与 UP 主主页触控流 (744×1133 pt)</span></button><div class="fg-layer-sec">3. iPad 横屏 &amp; 外接影院</div><button class="fg-layer-btn" data-jump="iPad-L01"><span class="fg-layer-tag">iPad-L01</span><span class="fg-layer-name">横屏 · 首页推荐 3 列大封面 (1133×744 pt)</span></button><div class="fg-layer-sec">3. iPad 横屏/全屏/影院</div><button class="fg-layer-btn" data-jump="iPad-L02"><span class="fg-layer-tag">iPad-L02</span><span class="fg-layer-name">横屏 · 视频详情双栏 + 单意图推荐栏 (1133×744 pt)</span></button><div class="fg-layer-sec">3. iPad 横屏 &amp; 外接影院</div><button class="fg-layer-btn" data-jump="iPad-L03"><span class="fg-layer-tag">iPad-L03</span><span class="fg-layer-name">横屏 · 直播间双栏弹幕 (1133×744 pt)</span></button><div class="fg-layer-sec">3. iPad 横屏/全屏/影院</div><button class="fg-layer-btn" data-jump="iPad-L04"><span class="fg-layer-tag">iPad-L04</span><span class="fg-layer-name">横屏 · 外接显示器影院遥控台 (1133×744 pt)</span></button><button class="fg-layer-btn" data-jump="iPad-L05"><span class="fg-layer-tag">iPad-L05</span><span class="fg-layer-name">横屏 · 全屏播放与零位移手势热区规范 (1133×744 pt)</span></button>
+    </aside>
+    <main class="fg-viewport" id="viewport">
+      <div class="fg-world" id="world">
+        <div class="fg-sec-banner" style="left:120px;top:56px"><b>0. 设计规范 Tokens、单一意图规范与零位移契约</b><span>3 块画板</span></div><div class="fg-sec-banner" style="left:120px;top:1136px"><b>1. macOS 原版基准参考稿 (Reference · 1280×800)</b><span>4 块画板</span></div><div class="fg-sec-banner" style="left:120px;top:2116px"><b>2. iPad mini 8.3&quot; 竖屏从零重构 (Portrait · 744×1133 pt · 2列大封面)</b><span>6 块画板</span></div><div class="fg-sec-banner" style="left:120px;top:3436px"><b>3. iPad mini 8.3&quot; 横屏重构 / 全屏 / 外接影院 (Landscape · 1133×744 pt)</b><span>5 块画板</span></div>
+        <div class="fg-frame-wrap" id="wrap-DS-01" data-id="DS-01" style="left:120px;top:120px"><div class="fg-frame-head"><span class="fg-frame-id">DS-01</span><b>Design Tokens &amp; 核心组件对比</b><span class="fg-frame-dim">1280 × 840</span></div><div class="fg-frame-card" data-pin-target="DS-01"><div class="bm-artboard" id="board-DS-01" data-board-id="DS-01" data-theme="dark" data-always-dark="false" style="width:1280px;height:840px">
+    <div class="bm-ds-wrap">
+      <div class="bm-ds-head">
+        <div>
+          <span class="bm-ds-kicker">BILIMAC DESIGN SYSTEM · UI/UX SPEC</span>
+          <h2>设计规范 Tokens 与 iPad mini 8.3&quot; (326 PPI) 封面密度实测对比</h2>
+        </div>
+        <div class="bm-ds-badges">
+          <span>macOS 1280×800</span><span>iPad 竖屏 744×1133 pt</span><span>iPad 横屏 1133×744 pt</span>
+        </div>
+      </div>
+
+      <div class="bm-ds-grid-top">
+        <div class="bm-ds-card">
+          <h3>1. 双主题核心色彩 Tokens（与 Components.swift 1:1 对齐）</h3>
+          <div class="bm-swatch-cols">
+            <div>
+              <div class="bm-sw-sub">深色模式 Dark Theme (默认)</div>
+              <div class="bm-sw-row">
+                <i style="background:#000000"></i><b>ground</b><span>#000000</span>
+                <i style="background:#121212"></i><b>panel</b><span>#121212</span>
+                <i style="background:#242424"></i><b>raised</b><span>#242424</span>
+              </div>
+              <div class="bm-sw-row">
+                <i style="background:#FB7299"></i><b>pink</b><span>#FB7299</span>
+                <i style="background:#00AEEC"></i><b>blue</b><span>#00AEEC</span>
+                <i style="background:#5B2A43"></i><b>tint</b><span>#5B2A43</span>
+              </div>
+            </div>
+            <div>
+              <div class="bm-sw-sub">浅色模式 Light Theme (哔哩轻粉)</div>
+              <div class="bm-sw-row">
+                <i style="background:#F3E3E9"></i><b>ground</b><span>#F3E3E9</span>
+                <i style="background:#FFFAFB"></i><b>panel</b><span>#FFFAFB</span>
+                <i style="background:#F8E4EB"></i><b>raised</b><span>#F8E4EB</span>
+              </div>
+              <div class="bm-sw-row">
+                <i style="background:#FB7299"></i><b>primary</b><span>#FB7299</span>
+                <i style="background:#18191C"></i><b>text</b><span>#18191C</span>
+                <i style="background:#F7D3E0"></i><b>tint</b><span>#F7D3E0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bm-ds-card">
+          <h3>2. iPad mini 核心痛点对比：为什么原版封面太小？</h3>
+          <div class="bm-density-compare">
+            <div class="bm-dc-col bad">
+              <div class="bm-dc-title">❌ 现状：照搬 Mac 网格</div>
+              <div class="bm-dc-frame">
+                <div class="bm-dc-4">
+                  <i></i><i></i><i></i><i></i>
+                  <i></i><i></i><i></i><i></i>
+                  <i></i><i></i><i></i><i></i>
+                </div>
+              </div>
+              <p>外圈 8pt 黑框 + 172pt 最小列宽 → 竖屏挤出 <b>4 列</b>，单张封面仅 <b>165pt ≈ 2.6cm 宽</b>，同屏 12+ 卡片难以看清。</p>
+            </div>
+            <div class="bm-dc-col good">
+              <div class="bm-dc-title">✅ 重构：竖屏 2 列 (344pt)</div>
+              <div class="bm-dc-frame">
+                <div class="bm-dc-2"><i></i><i></i><i></i><i></i></div>
+              </div>
+              <p>去掉外框 (0pt)，竖屏锁定 <b>2 列大封面</b> → 单张 <b>344pt ≈ 5.4cm 宽（面积 ×4.4 倍）</b>，同屏聚焦 4~6 张。</p>
+            </div>
+            <div class="bm-dc-col good">
+              <div class="bm-dc-title">✅ 重构：横屏 3 列 (350pt)</div>
+              <div class="bm-dc-frame land">
+                <div class="bm-dc-top-pill"></div>
+                <div class="bm-dc-3"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <p>悬浮顶部 Pill Tab 解放左栏 → <b>3 列 350pt ≈ 5.5cm</b>，横竖屏切换时卡片物理大小几乎完全一致！</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bm-ds-card" style="margin-top:16px">
+        <h3>3. 专为 iPad mini 8.3&quot; 打磨的原生触控组件库</h3>
+        <div class="bm-comp-showcase">
+          <div class="bm-comp-item">
+            <span class="bm-comp-lbl">悬浮磨砂胶囊 Tab Bar (56pt)</span>
+            <div class="bm-capsule-tabs" style="width:390px">
+              <div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div>
+              <div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div>
+              <div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div>
+              <div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div>
+              <div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div>
+            </div>
+          </div>
+          <div class="bm-comp-item">
+            <span class="bm-comp-lbl">吸顶播放器分段栏</span>
+            <div class="bm-seg-bar" style="width:280px">
+              <span>简介与推荐</span><span class="is-active">评论 8,162</span><span>选集</span>
+            </div>
+          </div>
+          <div class="bm-comp-item">
+            <span class="bm-comp-lbl">ChipButton &amp; 外接状态</span>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="bm-chip is-pink">推荐</span>
+              <span class="bm-chip">热门</span>
+              <span class="bm-px-pill is-ext"><svg><use href="#ic-tv"></use></svg> 4K 合盖外接中</span>
+            </div>
+          </div>
+          <div class="bm-comp-item">
+            <span class="bm-comp-lbl">PinkToggle &amp; 触控大按钮</span>
+            <div style="display:flex;gap:14px;align-items:center">
+              <span class="bm-switch is-on"><i></i></span>
+              <span class="bm-switch"><i></i></span>
+              <span class="bm-rem-play">⏸</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="bm-redlines"><div class="bm-rl-tag" style="left:52%;top:14%">单卡面积 ×4.4 倍</div><div class="bm-rl-tag" style="left:83%;top:52%">竖屏 344pt ↔ 横屏 350pt</div></div></div><div class="fg-pins" id="pins-DS-01"></div></div></div><div class="fg-frame-wrap" id="wrap-SPEC-01" data-id="SPEC-01" style="left:1480px;top:120px"><div class="fg-frame-head"><span class="fg-frame-id">SPEC-01</span><b>SPEC-01 · 触控单一意图与防误触规范</b><span class="fg-frame-dim">1280 × 860</span></div><div class="fg-frame-card" data-pin-target="SPEC-01"><div class="bm-artboard" id="board-SPEC-01" data-board-id="SPEC-01" data-theme="dark" data-always-dark="false" style="width:1280px;height:860px">
+    <div class="bm-ds-wrap">
+      <div class="bm-ds-head">
+        <div>
+          <span class="bm-ds-kicker">SPEC-01 · TOUCH ERGONOMICS &amp; ANTI-MISCLICK CONTRACT</span>
+          <h2>触控单一意图与防误触规范（解决右推荐栏 / 卡片点歪痛点）</h2>
+        </div>
+        <div class="bm-ds-badges"><span>整卡单意图 = 播放</span><span>UP 入口彻底解耦</span><span>最小 44×44 pt</span></div>
+      </div>
+
+      <div class="bm-spec-cols">
+        <div class="bm-ds-card bm-spec-bad">
+          <h3>❌ Mac 思维（iPad 阶段 2 严禁）：同一行混入两个竞争热区</h3>
+          <p class="bm-spec-lead">在鼠标上可点小字跳转 UP 主页；但 iPad mini 8.3&quot; 用大拇指点推荐视频时，极易误触仅 14pt 高的作者名，突然跳离当前视频页。</p>
+          <div class="bm-spec-demo-list"><div class="bm-spec-row bad"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span>03:43</span></div><div class="bm-side-vinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span class="bm-trap-link">⚠ A2O_WORLD (14pt 高易误触进主页)</span><span>291.0万播放 · 10-11</span></div></div><div class="bm-spec-row bad"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-7"></use></svg><span>18:42</span></div><div class="bm-side-vinfo"><b>苹果 A20 Pro 实测：iPad mini 8 到底多强？</b><span class="bm-trap-link">⚠ 影视飓风 (14pt 高易误触进主页)</span><span>268.5万播放 · 3小时前</span></div></div><div class="bm-spec-row bad"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-8"></use></svg><span>04:07</span></div><div class="bm-side-vinfo"><b>手搓载人飞剑！实现独属中国人的浪漫——御剑</b><span class="bm-trap-link">⚠ 剑客范十三 (14pt 高易误触进主页)</span><span>943.6万播放 · 3天前</span></div></div></div>
+        </div>
+
+        <div class="bm-ds-card bm-spec-good">
+          <h3>✅ iPad 阶段 2 强制规范：整行单一点击意图 + 独立 `···` / 长按菜单</h3>
+          <p class="bm-spec-lead">全站所有 Feed 卡与右侧推荐行 100% 整卡单一响应「播放视频」；作者名仅作纯文本展示。进入 UP 主页只走两条清晰路径：</p>
+          <div class="bm-spec-demo-list"><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span>03:43</span></div><div class="bm-side-vinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span class="bm-plain-meta">A2O_WORLD · 291.0万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-7"></use></svg><span>18:42</span></div><div class="bm-side-vinfo"><b>苹果 A20 Pro 实测：iPad mini 8 到底多强？</b><span class="bm-plain-meta">影视飓风 · 268.5万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-8"></use></svg><span>04:07</span></div><div class="bm-side-vinfo"><b>手搓载人飞剑！实现独属中国人的浪漫——御剑</b><span class="bm-plain-meta">剑客范十三 · 943.6万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div></div>
+          <div class="bm-spec-paths">
+            <span>① 卡片/推荐行右下独立 <b>44×44pt 「···」</b> 或长按弹窗 → 查看 UP 主主页 / 稍后再看 / 分享</span>
+            <span>② 视频详情页专属 <b>56pt 高 UP 主名片栏</b> → 点击头像 / 名字整行进主页</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bm-spec-bot-grid">
+        <div class="bm-ds-card">
+          <h3>触控热区像素硬指标 Touch Target Matrix</h3>
+          <div class="bm-spec-kv">
+            <div><b class="pink">44 × 44 pt</b><span>所有页面常规按钮（返回 / 搜索 / 三连 / 卡片 ··· / 关注）最小热区</span></div>
+            <div><b class="blue">34 × 40 pt</b><span>播放器紧凑底栏单图标热区（横竖屏狭窄时保障易点又不互相重叠）</span></div>
+            <div><b>≥ 8 pt</b><span>相邻可点击控件边缘最小留白间距；长按封面支持原生 ContextMenu</span></div>
+          </div>
+        </div>
+        <div class="bm-ds-card">
+          <h3>Mac &amp; iPad 图标语义统一（Build 13 定稿固化）</h3>
+          <div class="bm-icon-audit">
+            <div class="bm-ia-row"><span class="bm-ia-ic blue"><svg><use href="#ic-clock"></use></svg></span><div><b>历史记录 · clock</b><span>直观表示「过去看过的足迹」，不再使用易混淆的叠放列表图标</span></div></div>
+            <div class="bm-ia-row"><span class="bm-ia-ic pink"><svg><use href="#ic-watchlater"></use></svg></span><div><b>稍后再看 · rectangle.stack.badge.play</b><span>堆叠带播放键，精准传达「待播片单 / 队列」语义（双端同步）</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="bm-redlines"><div class="bm-rl-tag" style="left:26%;top:38%">旧版：14pt 嵌套文字热区易误触</div><div class="bm-rl-tag" style="left:74%;top:38%">新版：整行=播放 + 右侧独立 ··· 菜单</div><div class="bm-rl-tag" style="left:50%;top:84%">最低 44pt 触控热区 &amp; 图标语义统一</div></div></div><div class="fg-pins" id="pins-SPEC-01"></div></div></div><div class="fg-frame-wrap" id="wrap-SPEC-02" data-id="SPEC-02" style="left:2840px;top:120px"><div class="fg-frame-head"><span class="fg-frame-id">SPEC-02</span><b>SPEC-02 · 断点像素预算与零位移显隐契约</b><span class="fg-frame-dim">1280 × 920</span></div><div class="fg-frame-card" data-pin-target="SPEC-02"><div class="bm-artboard" id="board-SPEC-02" data-board-id="SPEC-02" data-theme="dark" data-always-dark="false" style="width:1280px;height:920px">
+    <div class="bm-ds-wrap">
+      <div class="bm-ds-head">
+        <div>
+          <span class="bm-ds-kicker">SPEC-02 · PIXEL BUDGET · EXTREME STRESS · ZERO-DRIFT CHROME</span>
+          <h2>全断点像素预算 · 极限超长防重叠 · 零位移原地显隐契约</h2>
+        </div>
+        <div class="bm-ds-badges"><span>1133 / 744 / 712 / 480 pt</span><span>0 px 重叠</span><span>Δx=0 Δy=0 原地淡入淡出</span></div>
+      </div>
+
+      <div class="bm-ds-card">
+        <h3>1. 四大断点顶栏/底栏宽度预算表 &amp; 极限压力实测（2:15:30 超长时长 + 多 CDN 节点 + 全开增强徽章）</h3>
+        <div class="bm-budget-rows">
+          <div class="bm-brow"><b>1133pt 全屏</b><div class="bm-bbar"><i style="width:18%;background:#FB7299">左 ‹ + 标题</i><i style="width:42%;background:#00AEEC">InfoStrip L0–L1</i><i style="width:12%;background:#8B7CFF">右 ⌄ ✕</i><em class="ok">余量 &gt;28%</em></div><span>底栏 Level 0 全展开</span></div>
+          <div class="bm-brow"><b>744pt 竖屏 / 712pt 窗口</b><div class="bm-bbar"><i style="width:20%;background:#FB7299">✕ ‹ ⌄ + 分区</i><i style="width:48%;background:#00AEEC">InfoStrip L2–L3 (自动降级)</i><em class="ok">余量 ≥160pt</em></div><span>底栏 6 核心 + ··· 收纳</span></div>
+          <div class="bm-brow"><b>480pt 窄分屏</b><div class="bm-bbar"><i style="width:28%;background:#FB7299">✕ ‹ ⌄</i><i style="width:28%;background:#00AEEC">L4: 4K · 22s</i><em class="ok">过窄则优雅隐藏</em></div><span>底栏 ▶ 时间 4K ··· 全屏</span></div>
+        </div>
+        <div class="bm-stress-pair">
+          <div class="bm-stress-box">
+            <div class="bm-stress-cap">压力测试 A · 横屏双栏左窗 (712pt 宽) · 极端超长参数</div>
+            <div class="bm-stress-bar">
+              <div class="bm-p-left-bar"><span>✕</span><span>‹</span><span>⌄</span><em>科普</em></div>
+              <div class="bm-p-telemetry" style="margin-left:auto">4K · AV1 · 08c 72M · 缓冲 18s</div>
+            </div>
+            <div class="bm-stress-bar bot">
+              <span class="bm-p-ic">⏸</span><span class="bm-p-time">1:28:45 / 2:15:30</span>
+              <div style="flex:1"></div>
+              <span class="bm-p-chip pink">✨</span><span class="bm-p-chip">4K</span><span class="bm-p-chip">1.25×</span>
+              <span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-more"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span>
+            </div>
+          </div>
+          <div class="bm-stress-box" style="max-width:440px">
+            <div class="bm-stress-cap">压力测试 B · 极端窄分屏 (480pt 宽) · 0 溢出裁剪</div>
+            <div class="bm-stress-bar">
+              <div class="bm-p-left-bar"><span>✕</span><span>‹</span><span>⌄</span></div>
+              <div class="bm-p-telemetry" style="margin-left:auto">4K · 18s</div>
+            </div>
+            <div class="bm-stress-bar bot">
+              <span class="bm-p-ic">⏸</span><span class="bm-p-time">1:28:45 / 2:15:30</span>
+              <div style="flex:1"></div>
+              <span class="bm-p-chip">4K</span><span class="bm-p-ic"><svg><use href="#ic-more"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bm-ds-card">
+        <h3>2. 零位移原地显隐与跟手契约（解决全屏点击呼出 / 自动消失位置漂移与滞后感）</h3>
+        <div class="bm-drift-grid">
+          <div class="bm-drift-col bad">
+            <b>❌ 旧版错位与不跟手根因</b>
+            <ul>
+              <li><code>ControlsBar</code> 加了 <code>.offset(y: show ? 0 : 10)</code>，每次淡入/淡出垂直位移 10pt，视觉上像控件在往下掉或往上滑。</li>
+              <li><code>InfoStrip</code> 与 <code>header</code> 的 <code>padding / avail</code> 条件写了 <code>&& show</code>，导致隐藏瞬间宽度重算、右侧参数条横向跳动。</li>
+              <li>SwiftUI <code>TapGesture.exclusively(before:)</code> 等 ~350ms 双击超时才响应单击，点击呼出明显发粘。</li>
+            </ul>
+          </div>
+          <div class="bm-drift-col good">
+            <b>✅ 阶段 2 强制「固定锚点 + 纯 Opacity + 即时呼出」</b>
+            <ul>
+              <li><b>顶栏单 HStack 永驻锚点：</b><code>[topLeading] [header] Spacer [InfoStrip] [topTrailing]</code> 同排布局不拆层、<code>show</code> 变化绝不修改任何 padding/reserve。</li>
+              <li><b>纯透明度原地显隐：</b>取消所有 <code>.offset(y:)</code> 位移！呼出 <code>0.16s easeOut</code>，隐藏 <code>0.24s easeOut</code>，动画全程 <b>Δx = 0, Δy = 0</b>。</li>
+              <li><b>低延迟单击：</b>底层改为 <code>UITapGestureRecognizer</code> 快速单双击仲裁（或优先单指呼出 + 外沿/边缘双击），手指一碰立刻响应。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:28%">4 断点像素预算 &amp; 极限超长 0 重叠</div><div class="bm-rl-tag" style="left:26%;top:76%">旧版：offset(y:10) + 条件布局导致位置漂移</div><div class="bm-rl-tag" style="left:74%;top:76%">新版：固定锚点 + 纯 Opacity + Δx=0,Δy=0</div></div></div><div class="fg-pins" id="pins-SPEC-02"></div></div></div><div class="fg-frame-wrap" id="wrap-Mac-01" data-id="Mac-01" style="left:120px;top:1200px"><div class="fg-frame-head"><span class="fg-frame-id">Mac-01</span><b>macOS 首页推荐 (1280×800)</b><span class="fg-frame-dim">1280 × 800</span></div><div class="fg-frame-card" data-pin-target="Mac-01"><div class="bm-artboard" id="board-Mac-01" data-board-id="Mac-01" data-theme="dark" data-always-dark="false" style="width:1280px;height:800px"><div class="bm-mac-shell"><div class="bm-mac-side"><div class="bm-mac-side-top"><div class="bm-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div><div class="bm-brand-row"><svg class="bm-logo-30"><use href="#knitted-logo"></use></svg><b>BiliMac</b></div><div class="bm-nav-row is-active"><svg><use href="#ic-home"></use></svg><span>首页</span></div><div class="bm-nav-row"><svg><use href="#ic-featured"></use></svg><span>精选</span></div><div class="bm-nav-row"><svg><use href="#ic-dyn"></use></svg><span>动态</span><span class="bm-live-tag">4 直播</span></div><div class="bm-nav-row"><svg><use href="#ic-live"></use></svg><span>直播</span></div><div class="bm-nav-row"><svg><use href="#ic-bell"></use></svg><span>消息</span><span class="bm-unread">3</span></div><div class="bm-nav-row"><svg><use href="#ic-dl"></use></svg><span>下载</span></div></div><div class="bm-mac-side-lib"><div class="bm-lib-head">我的</div><div class="bm-lib-row"><b>历史记录</b><span>刚刚看过 · 59个</span></div><div class="bm-lib-row"><b>稍后再看</b><span>24个视频</span></div><div class="bm-lib-row"><b>默认收藏夹</b><span>186个内容</span></div><div class="bm-lib-row"><b>Mac &amp; iPad 同步</b><span class="pink">● 已登录</span></div></div></div><div class="bm-mac-main"><div class="bm-tint-wash"></div><div class="bm-mac-topbar"><span class="bm-circ-btn">‹</span><span class="bm-circ-btn disabled">›</span><div class="bm-mac-search"><svg><use href="#ic-search"></use></svg><span>使命召唤 23 · 搜索视频 / UP 主 / BV号</span></div><div style="flex:1"></div><div class="bm-app-switch"><span class="is-on">深色</span><span>浅色</span></div><span class="bm-top-link">设置</span><span class="bm-pill-primary">登录</span></div><div class="bm-mac-scroll"><div class="bm-chips-row"><span class="bm-chip">推荐</span><span class="bm-chip is-pink">热门</span><span class="bm-chip">排行榜</span></div><div class="bm-h1">下午好</div><div class="bm-qgrid-3"><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-1"></use></svg><span class="bm-prog"><i style="width:35%"></i></span></div><div class="bm-qinfo"><b>我造了一块会飞的滑板，实测差点上天...</b><span>还剩 4 分钟</span></div></div><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span class="bm-prog"><i style="width:45%"></i></span></div><div class="bm-qinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span>还剩 7 分钟</span></div></div><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span class="bm-prog"><i style="width:55%"></i></span></div><div class="bm-qinfo"><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span>还剩 10 分钟</span></div></div><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-4"></use></svg><span class="bm-prog"><i style="width:65%"></i></span></div><div class="bm-qinfo"><b>“起兵 yes 削藩 no，奉天靖难 gogogo!”</b><span>还剩 13 分钟</span></div></div><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-5"></use></svg><span class="bm-prog"><i style="width:75%"></i></span></div><div class="bm-qinfo"><b>美国最肥披萨店！全球第一大50斤70000千卡</b><span>还剩 16 分钟</span></div></div><div class="bm-qtile"><div class="bm-qthumb"><svg viewBox="0 0 320 180"><use href="#thumb-6"></use></svg><span class="bm-prog"><i style="width:85%"></i></span></div><div class="bm-qinfo"><b>【EVA-明日香】耗时一年，自制 4K CG 动画重制</b><span>还剩 19 分钟</span></div></div></div><div class="bm-sec-head"><b>当下热门</b><span>刷新</span></div><div class="bm-grid-4"><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">09:57</span><span class="bm-prog"><i style="width:35%"></i></span></div></div><div class="bm-card-title">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-card-meta">神奇阿宇 Ayu · 596.4万播放 · 昨天</div></div><div class="bm-card is-hover"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-2"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">03:43</span></div><span class="bm-hover-play">▶</span></div><div class="bm-card-title">【A20】A20 LITE &#x27;NEON&#x27; Official Video</div><div class="bm-card-meta">A2O_WORLD · 291.0万播放 · 10-11</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">32:07</span><span class="bm-prog"><i style="width:62%"></i></span></div></div><div class="bm-card-title">3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</div><div class="bm-card-meta">OK哥环球探海记 · 184.2万播放 · 昨天</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-4"></use></svg><span class="bm-badge-top">热门</span><span class="bm-dur">08:19</span></div></div><div class="bm-card-title">“起兵 yes 削藩 no，奉天靖难 gogogo!”</div><div class="bm-card-meta">推背兔の · 192.4万播放 · 10-16</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-5"></use></svg><span class="bm-dur">15:53</span><span class="bm-prog"><i style="width:80%"></i></span></div></div><div class="bm-card-title">美国最肥披萨店！全球第一大50斤70000千卡</div><div class="bm-card-meta">子文又饿了 · 153.0万播放 · 昨天</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-6"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">01:06</span></div></div><div class="bm-card-title">【EVA-明日香】耗时一年，自制 4K CG 动画重制</div><div class="bm-card-meta">CG匠人 · 148.9万播放 · 前天</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-7"></use></svg><span class="bm-badge-top">杜比视界</span><span class="bm-dur">18:42</span><span class="bm-prog"><i style="width:18%"></i></span></div></div><div class="bm-card-title">苹果 A20 Pro 实测：iPad mini 8 到底多强？</div><div class="bm-card-meta">影视飓风 · 268.5万播放 · 3小时前</div></div><div class="bm-card"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:6px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-8"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">04:07</span></div></div><div class="bm-card-title">手搓载人飞剑！实现独属中国人的浪漫——御剑</div><div class="bm-card-meta">剑客范十三 · 943.6万播放 · 3天前</div></div></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:2%;top:48%">macOS 左侧 Sidebar 250px</div><div class="bm-rl-tag" style="left:52%;top:3%">8pt ground 外框留白</div><div class="bm-rl-tag" style="left:45%;top:64%">4 列桌面高密度网格</div></div></div><div class="fg-pins" id="pins-Mac-01"></div></div></div><div class="fg-frame-wrap" id="wrap-Mac-02" data-id="Mac-02" style="left:1480px;top:1200px"><div class="fg-frame-head"><span class="fg-frame-id">Mac-02</span><b>macOS 视频详情与弹幕 (1280×800)</b><span class="fg-frame-dim">1280 × 800</span></div><div class="fg-frame-card" data-pin-target="Mac-02"><div class="bm-artboard" id="board-Mac-02" data-board-id="Mac-02" data-theme="dark" data-always-dark="false" style="width:1280px;height:800px"><div class="bm-mac-shell"><div class="bm-mac-rail"><div class="bm-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div><svg class="bm-logo-30" style="margin:6px auto 12px"><use href="#knitted-logo"></use></svg><div class="bm-rail-btn is-active"><svg><use href="#ic-home"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-featured"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-dyn"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-live"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-dl"></use></svg></div><div style="flex:1"></div><div class="bm-rail-btn"><svg><use href="#ic-gear"></use></svg></div></div><div class="bm-mac-main"><div class="bm-tint-wash"></div><div class="bm-mac-scroll" style="padding:18px 24px"><div class="bm-player-box"><svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><div class="bm-p-grad-top"></div><div class="bm-p-grad-bot"></div><div class="bm-dm-layer"><span style="top:14%;left:12%">这波直接物理起飞？？？</span><span style="top:22%;left:48%;color:#00AEEC;font-weight:800">我的天呐 这也太酷了吧！！</span><span style="top:34%;left:26%;color:#FB7299">前方高能 · 真的飞起来了</span><span style="top:45%;left:58%">666666 卧槽真造出来了</span><span style="top:60%;left:18%;color:#FFE066">请勿模仿哈哈哈哈</span></div><div class="bm-sub-txt">我就特别喜欢蜘蛛侠这部电影</div><div class="bm-p-top"><span class="bm-p-back">‹</span><div class="bm-p-telemetry">画质 4K 超清 · 3840×2160 · 24 fps · AV1 3.40 Mbps · AAC 182 kbps · 08c · 缓冲 32 秒</div></div><div class="bm-p-bot"><div class="bm-scrubber"><div class="bm-scrub-buf"></div><div class="bm-scrub-fill"><i class="bm-scrub-knob"></i></div></div><div class="bm-p-ctrls"><span class="bm-p-ic">⏸</span><span class="bm-p-time">00:18 / 09:57</span><span class="bm-p-chip pink">+1.7dB 超分</span><div style="flex:1"></div><span class="bm-p-chip">4K 超清</span><span class="bm-p-chip">1.25×</span><span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-vol"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span></div></div></div><div class="bm-v-title" style="margin-top:16px">我造了一块会飞的滑板...</div><div class="bm-v-stat">596.4万 播放 · 8162 弹幕 · 2026/10/15 18:30 · BV1KiJk67EQ9</div><div class="bm-v-pills"><span class="bm-act-pill"><svg><use href="#ic-like"></use></svg> 点赞 29.1万</span><span class="bm-act-pill"><svg><use href="#ic-coin"></use></svg> 投币 13.2万</span><span class="bm-act-pill"><svg><use href="#ic-fav"></use></svg> 收藏 10.6万</span><span class="bm-act-pill">稍后再看</span></div><div class="bm-v-desc">这次手搓的是一个操控难度有点高，但是超级灵活的个人飞行器——载人飞行滑板！支持 4K60 AV1 硬件解码与金属超分辨率实时增强。</div></div></div><div class="bm-mac-rightpanel"><div class="bm-up-card"><div class="bm-up-banner"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-8"></use></svg></div><div class="bm-up-meta"><span class="bm-ava bm-ava-44" style="background:#FB7299">宇</span><div><b>神奇阿宇 Ayu ›</b><span>114.2万 粉丝 · 23 投稿</span></div><span class="bm-follow-btn">+ 关注</span></div></div><div class="bm-side-title"><b>相关推荐</b><span>自动连播 关</span></div><div class="bm-side-vlist"><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span>03:43</span></div><div class="bm-side-vinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span>A2O_WORLD · 291.0万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span>32:07</span></div><div class="bm-side-vinfo"><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span>OK哥环球探海记 · 184.2万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-4"></use></svg><span>08:19</span></div><div class="bm-side-vinfo"><b>“起兵 yes 削藩 no，奉天靖难 gogogo!”</b><span>推背兔の · 192.4万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-5"></use></svg><span>15:53</span></div><div class="bm-side-vinfo"><b>美国最肥披萨店！全球第一大50斤70000千卡</b><span>子文又饿了 · 153.0万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-6"></use></svg><span>01:06</span></div><div class="bm-side-vinfo"><b>【EVA-明日香】耗时一年，自制 4K CG 动画重制</b><span>CG匠人 · 148.9万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-7"></use></svg><span>18:42</span></div><div class="bm-side-vinfo"><b>苹果 A20 Pro 实测：iPad mini 8 到底多强？</b><span>影视飓风 · 268.5万</span></div></div><div class="bm-side-vrow"><div class="bm-side-vthumb"><svg viewBox="0 0 320 180"><use href="#thumb-8"></use></svg><span>04:07</span></div><div class="bm-side-vinfo"><b>手搓载人飞剑！实现独属中国人的浪漫——御剑</b><span>剑客范十三 · 943.6万</span></div></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:2%;top:50%">64pt IconRail</div><div class="bm-rl-tag" style="left:36%;top:8%">顶部硬件解码 &amp; 线路参数条</div><div class="bm-rl-tag" style="left:82%;top:48%">320px 右侧推荐边栏</div></div></div><div class="fg-pins" id="pins-Mac-02"></div></div></div><div class="fg-frame-wrap" id="wrap-Mac-03" data-id="Mac-03" style="left:2840px;top:1200px"><div class="fg-frame-head"><span class="fg-frame-id">Mac-03</span><b>macOS 精选沉浸流 (1280×800)</b><span class="fg-frame-badge">始终深色</span><span class="fg-frame-dim">1280 × 800</span></div><div class="fg-frame-card" data-pin-target="Mac-03"><div class="bm-artboard" id="board-Mac-03" data-board-id="Mac-03" data-theme="dark" data-always-dark="true" style="width:1280px;height:800px"><div class="bm-mac-shell"><div class="bm-mac-rail"><div class="bm-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div><svg class="bm-logo-30" style="margin:6px auto 12px"><use href="#knitted-logo"></use></svg><div class="bm-rail-btn"><svg><use href="#ic-home"></use></svg></div><div class="bm-rail-btn is-active"><svg><use href="#ic-featured"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-dyn"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-live"></use></svg></div><div class="bm-rail-btn"><svg><use href="#ic-dl"></use></svg></div><div style="flex:1"></div><div class="bm-rail-btn"><svg><use href="#ic-gear"></use></svg></div></div><div class="bm-mac-featured"><svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><div class="bm-p-grad-top"></div><div class="bm-p-grad-bot"></div><div class="bm-feat-top"><span class="bm-ava bm-ava-26" style="background:#00AEEC">OK</span><b>OK哥环球探海记</b><span>3天2晚深入斐济赶海，挑战米级大马鲛...</span><div style="flex:1"></div><span class="bm-feat-tel">画质 4K 超清 · 3840×2160 · 30 fps · AV1 9.69 Mbps</span></div><div class="bm-sub-txt" style="bottom:68px;font-size:20px">但吸引我的还不只是马鲛鱼</div><div class="bm-p-bot"><div class="bm-scrubber"><div class="bm-scrub-fill" style="width:24%"></div></div><div class="bm-p-ctrls"><span class="bm-p-ic">⏸</span><span class="bm-p-time">00:15 / 32:07</span><span class="bm-p-chip">↑ ↓</span><span class="bm-p-chip"><svg><use href="#ic-like"></use></svg> 3.7万</span><span class="bm-p-chip"><svg><use href="#ic-coin"></use></svg> 1.1万</span><span class="bm-p-chip"><svg><use href="#ic-fav"></use></svg> 1.8万</span><span class="bm-p-time">1 / 11</span><div style="flex:1"></div><span class="bm-p-chip pink">4K</span><span class="bm-p-chip">倍速</span></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:40%;top:6%">强制深色主题 + 全画幅播放</div><div class="bm-rl-tag" style="left:35%;top:90%">底部一体化信息与互动控制条</div></div></div><div class="fg-pins" id="pins-Mac-03"></div></div></div><div class="fg-frame-wrap" id="wrap-Mac-04" data-id="Mac-04" style="left:4200px;top:1200px"><div class="fg-frame-head"><span class="fg-frame-id">Mac-04</span><b>macOS 设置页 (1280×800)</b><span class="fg-frame-dim">1280 × 800</span></div><div class="fg-frame-card" data-pin-target="Mac-04"><div class="bm-artboard" id="board-Mac-04" data-board-id="Mac-04" data-theme="dark" data-always-dark="false" style="width:1280px;height:800px"><div class="bm-mac-shell"><div class="bm-set-nav"><div class="bm-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div><div class="bm-set-back">‹ 返回</div><div class="bm-set-h">设置</div><div class="bm-set-item is-active">通用</div><div class="bm-set-item">线路</div><div class="bm-set-item">播放</div><div class="bm-set-item">信息显示</div><div class="bm-set-item">弹幕</div><div class="bm-set-item">账号</div><div class="bm-set-item">快捷键</div></div><div class="bm-set-body"><div class="bm-set-sec">通用</div><div class="bm-set-row"><div><b>外观</b><span>播放器始终保持深色</span></div><div class="bm-seg-inline"><span>跟随系统</span><span>浅色</span><span class="is-on">深色</span></div></div><div class="bm-set-row"><div><b>语言</b><span>切换后重新启动 BiliMac 生效</span></div><span class="bm-dd">简体中文 ⌄</span></div><div class="bm-set-sec">线路</div><div class="bm-set-row"><div><b>视频线路</b><span>海外节点改写 · 当前 upos-sz-mirror08c</span></div><div class="bm-cdn-group"><span class="is-on"><b>08c</b><i>72.6M</i></span><span><b>hwb</b><i>70.6M</i></span><span><b>hw</b><i>46.9M</i></span><span><b>默认</b><i>80.1M</i></span></div></div><div class="bm-set-sec">播放与画质</div><div class="bm-set-row"><div><b>画质策略</b><span>优先 4K 超清，其次 1080P 高码率</span></div><div class="bm-seg-inline"><span class="is-on">极致</span><span>高清</span><span>省流</span></div></div><div class="bm-chain"><span class="is-on">4K 超清</span> › <span>1080P 高码率</span> › <span>1080P 60帧</span> › <span>1080P 高清</span> › <span>720P 60帧</span></div><div class="bm-set-row"><div><b>超分辨率 (MetalFX)</b><span>低分辨率片源实时锐化至 4K</span></div><span class="bm-switch is-on"><i></i></span></div><div class="bm-set-row"><div><b>响度均衡 (AudioFX)</b><span>防止不同视频音量忽大忽小</span></div><span class="bm-switch is-on"><i></i></span></div><div class="bm-set-row"><div><b>从上次观看的位置继续播放</b><span>多端进度协同</span></div><span class="bm-switch is-on"><i></i></span></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:9%;top:40%">左栏 210px 分组目录</div><div class="bm-rl-tag" style="left:68%;top:34%">CDN 测速选线与画质链条</div></div></div><div class="fg-pins" id="pins-Mac-04"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P01" data-id="iPad-P01" style="left:120px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P01</span><b>竖屏 · 首页推荐 (744×1133 pt)</b><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P01"><div class="bm-artboard" id="board-iPad-P01" data-board-id="iPad-P01" data-theme="dark" data-always-dark="false" style="width:744px;height:1133px"><div class="bm-ios-shell"><div class="bm-tint-wash" style="height:260px"></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-ios-topbar"><div class="bm-ios-greet">下午好</div><div class="bm-ios-seg"><span class="is-active">推荐</span><span>热门</span><span>排行</span></div><div style="flex:1"></div><span class="bm-ios-cbtn"><svg><use href="#ic-search"></use></svg></span><span class="bm-ava bm-ava-34" style="background:#FB7299">W</span></div><div class="bm-ios-scroll"><div class="bm-sec-sub"><b>继续观看</b><span>全部 ›</span></div><div class="bm-peek-rail"><div class="bm-peek-card"><div class="bm-peek-thumb"><svg viewBox="0 0 320 180"><use href="#thumb-1"></use></svg><span class="bm-prog"><i style="width:40%"></i></span></div><div><b>我造了一块会飞的滑板，实测差点上天...</b><span>还剩 6 分钟 · 09:57</span></div></div><div class="bm-peek-card"><div class="bm-peek-thumb"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span class="bm-prog"><i style="width:58%"></i></span></div><div><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span>还剩 10 分钟 · 03:43</span></div></div><div class="bm-peek-card"><div class="bm-peek-thumb"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span class="bm-prog"><i style="width:76%"></i></span></div><div><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span>还剩 14 分钟 · 32:07</span></div></div></div><div class="bm-sec-sub" style="margin-top:8px"><b>为你推荐</b><span>换一换</span></div><div class="bm-grid-2-lg"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">09:57</span><span class="bm-prog"><i style="width:35%"></i></span></div></div><div class="bm-card-title">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">神</span><span class="bm-owner bm-plain-meta">神奇阿宇 Ayu</span><span class="bm-plain-meta">· 596.4万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-2"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">03:43</span></div></div><div class="bm-card-title">【A20】A20 LITE &#x27;NEON&#x27; Official Video</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#00AEEC">A</span><span class="bm-owner bm-plain-meta">A2O_WORLD</span><span class="bm-plain-meta">· 291.0万播放 · 10-11</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">32:07</span><span class="bm-prog"><i style="width:62%"></i></span></div></div><div class="bm-card-title">3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#F0A24A">O</span><span class="bm-owner bm-plain-meta">OK哥环球探海记</span><span class="bm-plain-meta">· 184.2万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-4"></use></svg><span class="bm-badge-top">热门</span><span class="bm-dur">08:19</span></div></div><div class="bm-card-title">“起兵 yes 削藩 no，奉天靖难 gogogo!”</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#4CC38A">推</span><span class="bm-owner bm-plain-meta">推背兔の</span><span class="bm-plain-meta">· 192.4万播放 · 10-16</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-5"></use></svg><span class="bm-dur">15:53</span><span class="bm-prog"><i style="width:80%"></i></span></div></div><div class="bm-card-title">美国最肥披萨店！全球第一大50斤70000千卡</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#8B7CFF">子</span><span class="bm-owner bm-plain-meta">子文又饿了</span><span class="bm-plain-meta">· 153.0万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-6"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">01:06</span></div></div><div class="bm-card-title">【EVA-明日香】耗时一年，自制 4K CG 动画重制</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FF6B6B">C</span><span class="bm-owner bm-plain-meta">CG匠人</span><span class="bm-plain-meta">· 148.9万播放 · 前天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div></div><div class="bm-bottom-dock"><div class="bm-mini-pill"><div class="bm-mini-thumb"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg></div><div class="bm-mini-info"><b>3天2晚深入斐济赶海...</b><span>OK哥环球探海记 · 12:34</span></div><span class="bm-mini-btn">⏸</span><span class="bm-mini-btn muted">✕</span></div><div class="bm-capsule-tabs"><div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div></div><div class="bm-home-ind"></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:5%">0pt 无边框，顶部渐变直通状态栏</div><div class="bm-rl-tag" style="left:26%;top:48%">2 列大封面：344pt (≈5.4cm)</div><div class="bm-rl-tag" style="left:50%;top:93%">56pt 悬浮毛玻璃胶囊 TabBar</div></div></div><div class="fg-pins" id="pins-iPad-P01"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P02" data-id="iPad-P02" style="left:940px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P02</span><b>竖屏 · 视频详情吸顶播放 (744×1133 pt)</b><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P02"><div class="bm-artboard" id="board-iPad-P02" data-board-id="iPad-P02" data-theme="dark" data-always-dark="false" style="width:744px;height:1133px"><div class="bm-ios-shell"><div class="bm-sticky-top"><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-sticky-player"><div class="bm-player-box"><svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><div class="bm-p-grad-top"></div><div class="bm-p-grad-bot"></div><div class="bm-grabber-pill"></div><div class="bm-dm-layer"><span style="top:14%;left:12%">这波直接物理起飞？？？</span><span style="top:22%;left:48%;color:#00AEEC;font-weight:800">我的天呐 这也太酷了吧！！</span><span style="top:34%;left:26%;color:#FB7299">前方高能 · 真的飞起来了</span><span style="top:45%;left:58%">666666 卧槽真造出来了</span><span style="top:60%;left:18%;color:#FFE066">请勿模仿哈哈哈哈</span></div><div class="bm-sub-txt">我就特别喜欢蜘蛛侠这部电影</div><div class="bm-p-top"><div class="bm-p-left-bar"><span>✕</span><span>‹</span><span>⌄</span></div><div class="bm-p-telemetry">4K · AV1 · 08c · 32s</div></div><div class="bm-p-bot"><svg class="bm-heat-svg" viewBox="0 0 300 20" preserveAspectRatio="none"><path d="M0,20 L0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9 L300,20 Z" fill="rgba(251,114,153,0.34)"/><path d="M0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9" fill="none" stroke="#FB7299" stroke-width="1.4"/></svg><div class="bm-scrubber"><div class="bm-scrub-buf"></div><div class="bm-scrub-fill"><i class="bm-scrub-knob"></i></div></div><div class="bm-p-ctrls"><span class="bm-p-ic">⏸</span><span class="bm-p-time">00:18 / 09:57</span><div style="flex:1"></div><span class="bm-p-chip">4K</span><span class="bm-p-chip">倍速</span><span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-tv"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-more"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span></div></div></div></div><div class="bm-seg-bar" style="border-radius:0;padding:0 20px"><span class="is-active">简介与推荐</span><span>评论 8,162</span><span>选集 / 合集</span></div></div><div class="bm-ios-scroll" style="padding-top:14px"><div class="bm-up-row-ios bm-up-hero-tap"><span class="bm-ava bm-ava-42" style="background:#FB7299">宇</span><div><b>神奇阿宇 Ayu ›</b><span>114.2万粉丝 · 23投稿（专属 56pt UP 名片入口）</span></div><div style="flex:1"></div><span class="bm-follow-pill">+ 关注</span></div><div class="bm-v-title-ios">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-v-stat" style="margin:6px 0 12px">596.4万播放 · 8162弹幕 · 昨天 · 4K AV1</div><div class="bm-hscroll-pills"><span class="bm-act-pill is-hot"><svg><use href="#ic-like"></use></svg> 29.1万</span><span class="bm-act-pill"><svg><use href="#ic-coin"></use></svg> 13.2万</span><span class="bm-act-pill"><svg><use href="#ic-fav"></use></svg> 10.6万</span><span class="bm-act-pill"><svg><use href="#ic-dl"></use></svg> 离线缓存</span><span class="bm-act-pill is-ext"><svg><use href="#ic-tv"></use></svg> 投到副屏</span></div><div class="bm-hot-cmt"><div class="bm-hot-cmt-h"><b>精选热评 · 8,162</b><span>切换评论区 ›</span></div><div class="bm-cmt-preview"><span class="bm-ava bm-ava-26" style="background:#00AEEC">风</span><div><b>御风行者</b> <em>UP主觉得很赞</em><p>这已经不是手工了，这是真·钢铁侠早期原型机！建议配合 4K 超分看细节</p></div><span class="bm-cmt-likes">👍 2.4万</span></div></div><div class="bm-sec-sub" style="margin-top:14px"><b>接下来播放</b><span>自动连播 ●</span></div><div class="bm-grid-2-lg"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-7"></use></svg><span class="bm-badge-top">杜比视界</span><span class="bm-dur">18:42</span><span class="bm-prog"><i style="width:18%"></i></span></div></div><div class="bm-card-title">苹果 A20 Pro 实测：iPad mini 8 到底多强？</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">影</span><span class="bm-owner bm-plain-meta">影视飓风</span><span class="bm-plain-meta">· 268.5万播放 · 3小时前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-8"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">04:07</span></div></div><div class="bm-card-title">手搓载人飞剑！实现独属中国人的浪漫——御剑</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#00AEEC">剑</span><span class="bm-owner bm-plain-meta">剑客范十三</span><span class="bm-plain-meta">· 943.6万播放 · 3天前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-9"></use></svg><span class="bm-dur">12:07</span><span class="bm-prog"><i style="width:45%"></i></span></div></div><div class="bm-card-title">我在一天内学会了5个乐器！！</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#F0A24A">老</span><span class="bm-owner bm-plain-meta">老番茄</span><span class="bm-plain-meta">· 307.0万播放 · 9-30</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-10"></use></svg><span class="bm-dur">04:17</span></div></div><div class="bm-card-title">⚡1000只猫 vs 1000只狗⚡世纪混战谁会赢？</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#4CC38A">萌</span><span class="bm-owner bm-plain-meta">萌宠实验室</span><span class="bm-plain-meta">· 112.4万播放 · 10-12</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div></div><div class="bm-home-ind" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%)"></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:21%">Sticky 吸顶 744×418.5pt 16:9</div><div class="bm-rl-tag" style="left:83%;top:9%">外接显示器直出快捷按钮</div><div class="bm-rl-tag" style="left:50%;top:42%">分段 Tab：简介 | 评论 | 选集</div></div></div><div class="fg-pins" id="pins-iPad-P02"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P03" data-id="iPad-P03" style="left:1760px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P03</span><b>竖屏 · 精选沉浸刷视频 (744×1133 pt)</b><span class="fg-frame-badge">始终深色</span><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P03"><div class="bm-artboard" id="board-iPad-P03" data-board-id="iPad-P03" data-theme="dark" data-always-dark="true" style="width:744px;height:1133px"><div class="bm-ios-shell bm-feat-ios"><div class="bm-feat-amb"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-feat-ios-top"><b>精选沉浸流</b><div style="flex:1"></div><span class="bm-px-pill">4K · AV1</span><span class="bm-px-pill">接下来 1/11 ›</span></div><div class="bm-feat-mid-video"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><div class="bm-sub-txt" style="bottom:20px;font-size:16px">但吸引我的还不只是马鲛鱼</div><span class="bm-swipe-hint">↑ 上滑下一条</span></div><div class="bm-feat-rail"><div class="bm-frail-ava"><span class="bm-ava bm-ava-48" style="background:#00AEEC">OK</span><i>+</i></div><div class="bm-frail-btn"><svg><use href="#ic-like"></use></svg><span>3.7万</span></div><div class="bm-frail-btn"><svg><use href="#ic-coin"></use></svg><span>1.1万</span></div><div class="bm-frail-btn"><svg><use href="#ic-fav"></use></svg><span>1.8万</span></div><div class="bm-frail-btn"><svg><use href="#ic-comment"></use></svg><span>428</span></div><div class="bm-frail-btn"><svg><use href="#ic-danmaku"></use></svg><span>弹幕</span></div><div class="bm-frail-btn is-ext"><svg><use href="#ic-tv"></use></svg><span>外接</span></div></div><div class="bm-feat-botinfo"><div class="bm-feat-owner">@OK哥环球探海记 · 184万播放</div><div class="bm-feat-vtitle">3天2晚深入斐济赶海，挑战米级大马鲛与黄鳍金枪鱼！</div><div class="bm-scrubber" style="margin-top:12px"><div class="bm-scrub-fill" style="width:28%"></div></div></div><div class="bm-bottom-dock"><div class="bm-capsule-tabs"><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div><div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div></div><div class="bm-home-ind"></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:42%">16:9 视频居中 + 封面氛围光</div><div class="bm-rl-tag" style="left:90%;top:58%">右手大拇指高频交互柱</div><div class="bm-rl-tag" style="left:50%;top:93%">深色透明胶囊导航栏</div></div></div><div class="fg-pins" id="pins-iPad-P03"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P04" data-id="iPad-P04" style="left:2580px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P04</span><b>竖屏 · 动态与直播发现 (744×1133 pt)</b><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P04"><div class="bm-artboard" id="board-iPad-P04" data-board-id="iPad-P04" data-theme="dark" data-always-dark="false" style="width:744px;height:1133px"><div class="bm-ios-shell"><div class="bm-tint-wash" style="height:240px"></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-ios-topbar"><div class="bm-ios-greet">关注动态</div><div class="bm-ios-seg"><span class="is-active">全部</span><span>视频</span><span>直播中</span></div><div style="flex:1"></div><span class="bm-ios-cbtn"><svg><use href="#ic-search"></use></svg></span></div><div class="bm-ios-scroll"><div class="bm-sec-sub"><b>正在直播 (6)</b><span>全部直播间 ›</span></div><div class="bm-live-strip"><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#FB7299">神</span><em>LIVE</em></div><span>神奇阿宇 A</span></div><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#00AEEC">A</span><em>LIVE</em></div><span>A2O_WO</span></div><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#F0A24A">O</span><em>LIVE</em></div><span>OK哥环球探</span></div><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#4CC38A">推</span><em>LIVE</em></div><span>推背兔の</span></div><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#8B7CFF">子</span><em>LIVE</em></div><span>子文又饿了</span></div><div class="bm-live-ava-item"><div class="bm-live-ring"><span class="bm-ava bm-ava-52" style="background:#FF6B6B">C</span><em>LIVE</em></div><span>CG匠人</span></div></div><div class="bm-sec-sub" style="margin-top:10px"><b>最新投稿</b><span>按时间排序</span></div><div class="bm-grid-2-lg"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">32:07</span><span class="bm-prog"><i style="width:62%"></i></span></div></div><div class="bm-card-title">3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#F0A24A">O</span><span class="bm-owner bm-plain-meta">OK哥环球探海记</span><span class="bm-plain-meta">· 184.2万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-7"></use></svg><span class="bm-badge-top">杜比视界</span><span class="bm-dur">18:42</span><span class="bm-prog"><i style="width:18%"></i></span></div></div><div class="bm-card-title">苹果 A20 Pro 实测：iPad mini 8 到底多强？</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">影</span><span class="bm-owner bm-plain-meta">影视飓风</span><span class="bm-plain-meta">· 268.5万播放 · 3小时前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-8"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">04:07</span></div></div><div class="bm-card-title">手搓载人飞剑！实现独属中国人的浪漫——御剑</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#00AEEC">剑</span><span class="bm-owner bm-plain-meta">剑客范十三</span><span class="bm-plain-meta">· 943.6万播放 · 3天前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-11"></use></svg><span class="bm-badge-top">深度</span><span class="bm-dur">46:18</span></div></div><div class="bm-card-title">黑神话：悟空 全隐藏剧情与法宝设定逐帧拉片</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#8B7CFF">游</span><span class="bm-owner bm-plain-meta">游研社</span><span class="bm-plain-meta">· 89.2万播放 · 4天前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-12"></use></svg><span class="bm-badge-top">60帧</span><span class="bm-dur">24:15</span></div></div><div class="bm-card-title">【4K60帧】东京雨夜街头 CityWalk · 超分实拍</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FF6B6B">镜</span><span class="bm-owner bm-plain-meta">镜头日记</span><span class="bm-plain-meta">· 64.8万播放 · 5小时前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-9"></use></svg><span class="bm-dur">12:07</span><span class="bm-prog"><i style="width:45%"></i></span></div></div><div class="bm-card-title">我在一天内学会了5个乐器！！</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#F0A24A">老</span><span class="bm-owner bm-plain-meta">老番茄</span><span class="bm-plain-meta">· 307.0万播放 · 9-30</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div></div><div class="bm-bottom-dock"><div class="bm-capsule-tabs"><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div><div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div></div><div class="bm-home-ind"></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:14%">关注直播横向头像流</div><div class="bm-rl-tag" style="left:50%;top:54%">2 列大封面动态与直播流</div></div></div><div class="fg-pins" id="pins-iPad-P04"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P05" data-id="iPad-P05" style="left:3400px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P05</span><b>竖屏 · 我的空间与触控设置 (744×1133 pt)</b><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P05"><div class="bm-artboard" id="board-iPad-P05" data-board-id="iPad-P05" data-theme="dark" data-always-dark="false" style="width:744px;height:1133px"><div class="bm-ios-shell"><div class="bm-tint-wash" style="height:260px"></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-ios-topbar"><div class="bm-ios-greet">我的</div><div style="flex:1"></div><span class="bm-ios-cbtn"><svg><use href="#ic-gear"></use></svg></span></div><div class="bm-ios-scroll"><div class="bm-hero-profile"><span class="bm-ava bm-ava-60" style="background:#FB7299">W</span><div class="bm-hp-info"><b>WenboPan</b><div class="bm-hp-tags"><em class="lv">LV6</em><em class="vip">年度大会员</em><span>硬币 428</span></div></div><div class="bm-seg-inline" style="margin-left:auto"><span>自动</span><span>浅色</span><span class="is-on">深色</span></div></div><div class="bm-bento-2x2"><div class="bm-bento-tile"><i class="ic blue"><svg><use href="#ic-clock"></use></svg></i><b>历史记录</b><span>续播 · 我造了一块会飞的滑板</span></div><div class="bm-bento-tile"><i class="ic pink"><svg><use href="#ic-watchlater"></use></svg></i><b>稍后再看</b><span>24 个未看完视频</span></div><div class="bm-bento-tile"><i class="ic gold"><svg><use href="#ic-fav"></use></svg></i><b>收藏夹</b><span>默认收藏夹 · 186</span></div><div class="bm-bento-tile"><i class="ic purp"><svg><use href="#ic-dl"></use></svg></i><b>离线缓存</b><span>正在缓存 1 个 4K 视频 (68%)</span></div></div><div class="bm-sec-sub" style="margin-top:10px"><b>播放与外接设置</b><span>完整设置 ›</span></div><div class="bm-ios-grouped"><div class="bm-ig-row"><b>外接显示器与合盖播</b><span class="pink">已就绪 · 4K 直出 ›</span></div><div class="bm-ig-row"><b>显示器 → HomePod 自动音频</b><span class="pink">Studio Display → 客厅 HomePod ›</span></div><div class="bm-ig-row"><b>画质与 MetalFX 超分辨率</b><span>4K 优先 + 智能锐化 ›</span></div><div class="bm-ig-row"><b>AudioFX 响度均衡 &amp; 人声增强</b><span class="bm-switch is-on"><i></i></span></div><div class="bm-ig-row"><b>智能人像弹幕防挡</b><span class="bm-switch is-on"><i></i></span></div></div></div><div class="bm-bottom-dock"><div class="bm-capsule-tabs"><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div><div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div></div><div class="bm-home-ind"></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:19%">账号 Hero + 内置深浅切换</div><div class="bm-rl-tag" style="left:50%;top:38%">2×2 大号可触控 Bento 磁贴</div><div class="bm-rl-tag" style="left:50%;top:66%">iPadOS 分组快捷设置列表</div></div></div><div class="fg-pins" id="pins-iPad-P05"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-P06" data-id="iPad-P06" style="left:4220px;top:2180px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-P06</span><b>竖屏 · 搜索与 UP 主主页触控流 (744×1133 pt)</b><span class="fg-frame-dim">744 × 1133</span></div><div class="fg-frame-card" data-pin-target="iPad-P06"><div class="bm-artboard" id="board-iPad-P06" data-board-id="iPad-P06" data-theme="dark" data-always-dark="false" style="width:744px;height:1133px"><div class="bm-ios-shell"><div class="bm-tint-wash" style="height:210px"></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-ios-topbar"><span class="bm-ios-cbtn">‹</span><div class="bm-pill-search" style="flex:1;height:40px"><svg><use href="#ic-search"></use></svg><span>iPad mini 8 · 实测</span><em style="margin-left:auto;font-style:normal;color:var(--bm-pink);font-weight:700">清除</em></div></div><div class="bm-ios-scroll" style="padding-top:4px"><div class="bm-chips-row" style="margin-bottom:10px"><span class="bm-chip is-pink">综合</span><span class="bm-chip">最多播放</span><span class="bm-chip">最新发布</span><span class="bm-chip">番剧/UP</span></div><div class="bm-grid-2-lg"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-7"></use></svg><span class="bm-badge-top">杜比视界</span><span class="bm-dur">18:42</span><span class="bm-prog"><i style="width:18%"></i></span></div></div><div class="bm-card-title">苹果 A20 Pro 实测：iPad mini 8 到底多强？</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">影</span><span class="bm-owner bm-plain-meta">影视飓风</span><span class="bm-plain-meta">· 268.5万播放 · 3小时前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-8"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">04:07</span></div></div><div class="bm-card-title">手搓载人飞剑！实现独属中国人的浪漫——御剑</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#00AEEC">剑</span><span class="bm-owner bm-plain-meta">剑客范十三</span><span class="bm-plain-meta">· 943.6万播放 · 3天前</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div><div class="bm-sec-divider"><span>点击卡片 ··· 跳转 UP 主主页预览</span></div><div class="bm-space-card"><div class="bm-space-ban"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-7"></use></svg></div><div class="bm-space-head"><span class="bm-ava bm-ava-52" style="background:#00AEEC;border:3px solid var(--bm-panel)">影</span><div><b>影视飓风</b><span>1,128万粉丝 · 412 投稿 · “无限进步”</span></div><span class="bm-follow-pill">+ 关注</span></div><div class="bm-seg-bar" style="padding:0 14px;height:38px"><span class="is-active">TA 的投稿 (412)</span><span>精选合集 (18)</span></div><div class="bm-grid-2-lg" style="padding:12px"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">09:57</span><span class="bm-prog"><i style="width:35%"></i></span></div></div><div class="bm-card-title">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">神</span><span class="bm-owner bm-plain-meta">神奇阿宇 Ayu</span><span class="bm-plain-meta">· 596.4万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-4"></use></svg><span class="bm-badge-top">热门</span><span class="bm-dur">08:19</span></div></div><div class="bm-card-title">“起兵 yes 削藩 no，奉天靖难 gogogo!”</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#4CC38A">推</span><span class="bm-owner bm-plain-meta">推背兔の</span><span class="bm-plain-meta">· 192.4万播放 · 10-16</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div></div></div><div class="bm-bottom-dock"><div class="bm-capsule-tabs"><div class="bm-ftab is-active"><div class="bm-ftab-ic"><svg><use href="#ic-home"></use></svg></div><span>首页</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-featured"></use></svg></div><span>精选</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-dyn"></use></svg><i class="bm-dot-live"></i></div><span>动态</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-live"></use></svg></div><span>直播</span></div><div class="bm-ftab"><div class="bm-ftab-ic"><svg><use href="#ic-me"></use></svg><em class="bm-badge-num">3</em></div><span>我的</span></div></div><div class="bm-home-ind"></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:14%">大号搜索胶囊 + 触控历史词芯片</div><div class="bm-rl-tag" style="left:50%;top:34%">2 列单意图结果卡（右侧 ··· 查看主页）</div><div class="bm-rl-tag" style="left:50%;top:74%">56pt UP 主主页头图 + 投稿/合集 2 列流</div></div></div><div class="fg-pins" id="pins-iPad-P06"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-L01" data-id="iPad-L01" style="left:120px;top:3500px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-L01</span><b>横屏 · 首页推荐 3 列大封面 (1133×744 pt)</b><span class="fg-frame-dim">1133 × 744</span></div><div class="fg-frame-card" data-pin-target="iPad-L01"><div class="bm-artboard" id="board-iPad-L01" data-board-id="iPad-L01" data-theme="dark" data-always-dark="false" style="width:1133px;height:744px"><div class="bm-ios-shell"><div class="bm-tint-wash" style="height:260px"></div><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-land-topbar"><div class="bm-land-brand"><svg class="bm-logo-30"><use href="#knitted-logo"></use></svg><b>BiliMac</b></div><div class="bm-top-pill"><span class="bm-top-pill-item is-active">首页</span><span class="bm-top-pill-item">精选</span><span class="bm-top-pill-item">动态</span><span class="bm-top-pill-item">直播</span><span class="bm-top-pill-item">我的</span></div><div class="bm-land-right"><div class="bm-pill-search"><svg><use href="#ic-search"></use></svg><span>搜索视频 / UP主 / 番剧</span></div><span class="bm-ava bm-ava-32" style="background:#FB7299">W</span></div></div><div class="bm-ios-scroll" style="padding:4px 24px 20px"><div class="bm-land-sub"><div class="bm-chips-row" style="margin:0"><span class="bm-chip is-pink">推荐</span><span class="bm-chip">热门</span><span class="bm-chip">全站排行</span></div><div style="flex:1"></div><span class="bm-换">换一换 ↻</span></div><div class="bm-qgrid-4"><div class="bm-qtile" style="height:56px"><div class="bm-qthumb" style="width:96px"><svg viewBox="0 0 320 180"><use href="#thumb-1"></use></svg><span class="bm-prog"><i style="width:35%"></i></span></div><div class="bm-qinfo"><b>我造了一块会飞的滑板，实测差点上天...</b><span>还剩 5分钟</span></div></div><div class="bm-qtile" style="height:56px"><div class="bm-qthumb" style="width:96px"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span class="bm-prog"><i style="width:50%"></i></span></div><div class="bm-qinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span>还剩 9分钟</span></div></div><div class="bm-qtile" style="height:56px"><div class="bm-qthumb" style="width:96px"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span class="bm-prog"><i style="width:65%"></i></span></div><div class="bm-qinfo"><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span>还剩 13分钟</span></div></div><div class="bm-qtile" style="height:56px"><div class="bm-qthumb" style="width:96px"><svg viewBox="0 0 320 180"><use href="#thumb-4"></use></svg><span class="bm-prog"><i style="width:80%"></i></span></div><div class="bm-qinfo"><b>“起兵 yes 削藩 no，奉天靖难 gogogo!”</b><span>还剩 17分钟</span></div></div></div><div class="bm-grid-3-lg"><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">09:57</span><span class="bm-prog"><i style="width:35%"></i></span></div></div><div class="bm-card-title">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FB7299">神</span><span class="bm-owner bm-plain-meta">神奇阿宇 Ayu</span><span class="bm-plain-meta">· 596.4万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-2"></use></svg><span class="bm-badge-top">百万播放</span><span class="bm-dur">03:43</span></div></div><div class="bm-card-title">【A20】A20 LITE &#x27;NEON&#x27; Official Video</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#00AEEC">A</span><span class="bm-owner bm-plain-meta">A2O_WORLD</span><span class="bm-plain-meta">· 291.0万播放 · 10-11</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">32:07</span><span class="bm-prog"><i style="width:62%"></i></span></div></div><div class="bm-card-title">3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#F0A24A">O</span><span class="bm-owner bm-plain-meta">OK哥环球探海记</span><span class="bm-plain-meta">· 184.2万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-4"></use></svg><span class="bm-badge-top">热门</span><span class="bm-dur">08:19</span></div></div><div class="bm-card-title">“起兵 yes 削藩 no，奉天靖难 gogogo!”</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#4CC38A">推</span><span class="bm-owner bm-plain-meta">推背兔の</span><span class="bm-plain-meta">· 192.4万播放 · 10-16</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-5"></use></svg><span class="bm-dur">15:53</span><span class="bm-prog"><i style="width:80%"></i></span></div></div><div class="bm-card-title">美国最肥披萨店！全球第一大50斤70000千卡</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#8B7CFF">子</span><span class="bm-owner bm-plain-meta">子文又饿了</span><span class="bm-plain-meta">· 153.0万播放 · 昨天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div><div class="bm-card bm-card-lg"><div class="bm-cover-wrap"><div class="bm-cover" style="border-radius:14px"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-6"></use></svg><span class="bm-badge-top">4K</span><span class="bm-dur">01:06</span></div></div><div class="bm-card-title">【EVA-明日香】耗时一年，自制 4K CG 动画重制</div><div class="bm-card-meta-lg"><span class="bm-mini-ava" style="background:#FF6B6B">C</span><span class="bm-owner bm-plain-meta">CG匠人</span><span class="bm-plain-meta">· 148.9万播放 · 前天</span><span class="bm-more-btn" title="长按卡片或点击 ···：查看 UP 主主页 / 稍后再看 / 分享">···</span></div></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:6%">iPadOS 顶部悬浮 Pill Tab（零左栏占用）</div><div class="bm-rl-tag" style="left:35%;top:58%">3 列大封面：350pt ≈ 5.5cm（与竖屏一致）</div></div></div><div class="fg-pins" id="pins-iPad-L01"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-L02" data-id="iPad-L02" style="left:1330px;top:3500px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-L02</span><b>横屏 · 视频详情双栏 + 单意图推荐栏 (1133×744 pt)</b><span class="fg-frame-dim">1133 × 744</span></div><div class="fg-frame-card" data-pin-target="iPad-L02"><div class="bm-artboard" id="board-iPad-L02" data-board-id="iPad-L02" data-theme="dark" data-always-dark="false" style="width:1133px;height:744px"><div class="bm-ios-shell"><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-land-split"><div class="bm-split-left"><div class="bm-player-box"><svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg><div class="bm-p-grad-top"></div><div class="bm-p-grad-bot"></div><div class="bm-grabber-pill"></div><div class="bm-dm-layer"><span style="top:14%;left:12%">这波直接物理起飞？？？</span><span style="top:22%;left:48%;color:#00AEEC;font-weight:800">我的天呐 这也太酷了吧！！</span><span style="top:34%;left:26%;color:#FB7299">前方高能 · 真的飞起来了</span><span style="top:45%;left:58%">666666 卧槽真造出来了</span><span style="top:60%;left:18%;color:#FFE066">请勿模仿哈哈哈哈</span></div><div class="bm-sub-txt">我就特别喜欢蜘蛛侠这部电影</div><div class="bm-p-top"><div class="bm-p-left-bar"><span>✕</span><span>‹</span><span>⌄</span></div><div class="bm-p-telemetry">4K · AV1 · 08c · 32s</div></div><div class="bm-p-bot"><svg class="bm-heat-svg" viewBox="0 0 300 20" preserveAspectRatio="none"><path d="M0,20 L0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9 L300,20 Z" fill="rgba(251,114,153,0.34)"/><path d="M0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9" fill="none" stroke="#FB7299" stroke-width="1.4"/></svg><div class="bm-scrubber"><div class="bm-scrub-buf"></div><div class="bm-scrub-fill"><i class="bm-scrub-knob"></i></div></div><div class="bm-p-ctrls"><span class="bm-p-ic">⏸</span><span class="bm-p-time">00:18 / 09:57</span><div style="flex:1"></div><span class="bm-p-chip">4K</span><span class="bm-p-chip">倍速</span><span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-tv"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-more"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span></div></div></div><div class="bm-v-title-ios" style="margin-top:12px;font-size:18px">我造了一块会飞的滑板，实测差点上天...</div><div class="bm-up-row-ios bm-up-hero-tap" style="margin-top:8px"><span class="bm-ava bm-ava-36" style="background:#FB7299">宇</span><div><b>神奇阿宇 Ayu ›</b><span>114.2万粉丝 · 596.4万播放（点此进主页）</span></div><span class="bm-follow-pill" style="margin-left:8px">+ 关注</span><div style="flex:1"></div><span class="bm-act-pill sm is-hot"><svg><use href="#ic-like"></use></svg> 29.1万</span><span class="bm-act-pill sm"><svg><use href="#ic-coin"></use></svg> 13.2万</span><span class="bm-act-pill sm is-ext"><svg><use href="#ic-tv"></use></svg> 投屏</span></div></div><div class="bm-split-right bm-tab-host"><div class="bm-seg-bar"><span class="is-active" data-pane="rec">相关推荐</span><span data-pane="cmt">评论 8,162</span><span data-pane="ep">选集 (5)</span></div><div class="bm-drawer-pane is-on" data-pane-body="rec"><div class="bm-side-tip">整行点播无嵌套链接 · 右侧 ··· 进 UP 主页</div><div class="bm-side-vlist" style="gap:10px"><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span>03:43</span></div><div class="bm-side-vinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span class="bm-plain-meta">A2O_WORLD · 291.0万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span>32:07</span></div><div class="bm-side-vinfo"><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span class="bm-plain-meta">OK哥环球探海记 · 184.2万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-4"></use></svg><span>08:19</span></div><div class="bm-side-vinfo"><b>“起兵 yes 削藩 no，奉天靖难 gogogo!”</b><span class="bm-plain-meta">推背兔の · 192.4万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-5"></use></svg><span>15:53</span></div><div class="bm-side-vinfo"><b>美国最肥披萨店！全球第一大50斤70000千卡</b><span class="bm-plain-meta">子文又饿了 · 153.0万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-6"></use></svg><span>01:06</span></div><div class="bm-side-vinfo"><b>【EVA-明日香】耗时一年，自制 4K CG 动画重制</b><span class="bm-plain-meta">CG匠人 · 148.9万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-7"></use></svg><span>18:42</span></div><div class="bm-side-vinfo"><b>苹果 A20 Pro 实测：iPad mini 8 到底多强？</b><span class="bm-plain-meta">影视飓风 · 268.5万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-8"></use></svg><span>04:07</span></div><div class="bm-side-vinfo"><b>手搓载人飞剑！实现独属中国人的浪漫——御剑</b><span class="bm-plain-meta">剑客范十三 · 943.6万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div></div></div><div class="bm-drawer-pane" data-pane-body="cmt"><div class="bm-cmt-list"><div class="bm-cmt-row"><span class="bm-ava bm-ava-32" style="background:#FB7299">御</span><div class="bm-cmt-body"><div class="bm-cmt-user"><b>御风行者</b><em>LV6</em><i>UP主觉得很赞</i></div><p>这已经不是手工了，这是真·钢铁侠早期原型机！外接 4K 屏幕看质感爆炸。</p><div class="bm-cmt-foot"><span>10-15 · IP属地：广东</span><span>👍 2.4万</span></div></div></div><div class="bm-cmt-row"><span class="bm-ava bm-ava-32" style="background:#00AEEC">机</span><div class="bm-cmt-body"><div class="bm-cmt-user"><b>机械小白鼠</b><em>LV5</em></div><p>A20 Pro 跑 MetalFX 超分太顺滑了，弹幕从人像后面穿过去的时候鸡皮疙瘩起来了。</p><div class="bm-cmt-foot"><span>10-16 · IP属地：上海</span><span>👍 8,940</span></div></div></div><div class="bm-cmt-row"><span class="bm-ava bm-ava-32" style="background:#F0A24A">橘</span><div class="bm-cmt-body"><div class="bm-cmt-user"><b>橘子汽水</b><em>LV6</em></div><p>求问脚下那个推进器的电调参数，看起来至少有 8000W 推力吧？</p><div class="bm-cmt-foot"><span>10-16 · IP属地：浙江</span><span>👍 3,120</span></div></div></div><div class="bm-cmt-row"><span class="bm-ava bm-ava-32" style="background:#4CC38A">B</span><div class="bm-cmt-body"><div class="bm-cmt-user"><b>Bili老粉</b><em>LV5</em></div><p>横屏 64/36 分栏边看视频边刷评论太爽了，终于不用退出全屏再找评论区了。</p><div class="bm-cmt-foot"><span>2小时前 · IP属地：北京</span><span>👍 682</span></div></div></div></div><div class="bm-cmt-input"><span>发一条友善的评论...</span><em>发送</em></div></div><div class="bm-drawer-pane" data-pane-body="ep"><div class="bm-ep-list"><div class="bm-ep-item"><span>P1</span><b>方案设计：为什么选涵道风扇？</b><em>07:12</em></div><div class="bm-ep-item is-on"><span>P2</span><b>试飞初体验：差点把天花板掀了</b><em>09:57</em></div><div class="bm-ep-item"><span>P3</span><b>户外公园实测 · 4K AV1 原片</b><em>14:20</em></div><div class="bm-ep-item"><span>P4</span><b>安全护具改造与电池续航总结</b><em>06:44</em></div><div class="bm-ep-item"><span>P5</span><b>花絮与评论区常见 Q&A 解答</b><em>08:15</em></div></div></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:33%;top:40%">左 64% (712pt) 影院区 + 下滑抓手</div><div class="bm-rl-tag" style="left:81%;top:16%">右栏分段可点击切换（推荐/评论/选集）</div><div class="bm-rl-tag" style="left:81%;top:56%">推荐行整行单意图播放 + 独立 ··· 进主页</div></div></div><div class="fg-pins" id="pins-iPad-L02"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-L03" data-id="iPad-L03" style="left:2540px;top:3500px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-L03</span><b>横屏 · 直播间双栏弹幕 (1133×744 pt)</b><span class="fg-frame-dim">1133 × 744</span></div><div class="fg-frame-card" data-pin-target="iPad-L03"><div class="bm-artboard" id="board-iPad-L03" data-board-id="iPad-L03" data-theme="dark" data-always-dark="false" style="width:1133px;height:744px"><div class="bm-ios-shell"><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-land-split live-mode"><div class="bm-split-left" style="flex:1.95"><div class="bm-player-box"><svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-3"></use></svg><div class="bm-p-grad-top"></div><div class="bm-p-grad-bot"></div><div class="bm-sub-txt">但吸引我的还不只是马鲛鱼</div><div class="bm-p-top"><span class="bm-p-back">‹</span><span class="bm-live-dot-pill">● LIVE 12.4万人气</span><div class="bm-p-top-pills"><span class="bm-px-pill">原画</span><span class="bm-px-pill is-ext"><svg><use href="#ic-tv"></use></svg> 外接</span></div></div><div class="bm-p-bot"><div class="bm-scrubber"><div class="bm-scrub-buf"></div><div class="bm-scrub-fill"><i class="bm-scrub-knob"></i></div></div><div class="bm-p-ctrls"><span class="bm-p-ic">⏸</span><span class="bm-p-time">LIVE / 直播中</span><span class="bm-p-chip pink">+1.7dB 超分</span><div style="flex:1"></div><span class="bm-p-chip">4K 超清</span><span class="bm-p-chip">1.25×</span><span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-vol"></use></svg></span><span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span></div></div></div><div class="bm-up-row-ios" style="margin-top:14px"><span class="bm-ava bm-ava-42" style="background:#00AEEC">OK</span><div><b style="font-size:17px">斐济外海深海船钓直播：挑战米级大马鲛</b><span>OK哥环球探海记 · 户外海洋 · 12.4万人看过</span></div><div style="flex:1"></div><span class="bm-follow-pill">+ 关注主播</span></div></div><div class="bm-split-right" style="flex:1"><div class="bm-lchat-head"><b>实时聊天室</b><span>在线 4,820</span></div><div class="bm-sc-pin"><b>SC ¥100 · 海王星</b><span>外接 4K 显示器直播中，这水下清晰度无敌！</span></div><div class="bm-lchat-list"><div class="bm-lchat-msg"><span class="bm-medal" style="background:#FB7299">舰长 9</span><b>深海钓鱼佬：</b><span>这波拉竿力度看着至少四十斤起步！！</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#00AEEC">铁粉 12</span><b>珊瑚礁：</b><span>画质拉到原画太清楚了，海面波光绝了</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#F0A24A">房管</span><b>海风：</b><span>外接显示器看直播不卡，帧率很稳</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#4CC38A">粉丝 6</span><b>A20用户：</b><span>晚上合盖连电视放声音听着助眠哈哈</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#8B7CFF">舰长 15</span><b>斐济向导：</b><span>前面那片礁石下面有大红斑！快看声呐</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#FF6B6B">粉丝 4</span><b>晚风：</b><span>666666 终于上了！！</span></div><div class="bm-lchat-msg"><span class="bm-medal" style="background:#FB7299">粉丝 8</span><b>夜猫子：</b><span>iPad mini 这么分屏发弹幕太顺手了</span></div></div><div class="bm-cmt-input"><span>发个弹幕和大家聊聊...</span><em>😊</em></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:35%;top:45%">68% (752pt) 直播画幅</div><div class="bm-rl-tag" style="left:83%;top:45%">32% (345pt) 粉丝弹幕聊天区</div></div></div><div class="fg-pins" id="pins-iPad-L03"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-L04" data-id="iPad-L04" style="left:3750px;top:3500px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-L04</span><b>横屏 · 外接显示器影院遥控台 (1133×744 pt)</b><span class="fg-frame-badge">始终深色</span><span class="fg-frame-dim">1133 × 744</span></div><div class="fg-frame-card" data-pin-target="iPad-L04"><div class="bm-artboard" id="board-iPad-L04" data-board-id="iPad-L04" data-theme="dark" data-always-dark="true" style="width:1133px;height:744px"><div class="bm-ios-shell bm-cinema-shell"><div class="bm-ios-status"><span class="bm-ios-time">14:55 &nbsp; 12月12日 周六</span><span class="bm-ios-right"><span>5G</span><span>Wi-Fi</span><span class="bm-batt"><i></i></span><span>92%</span></span></div><div class="bm-cin-topbar"><span class="bm-cin-status"><i class="dot"></i> 外接 Studio Display · 5120×2880 · 支持合盖/锁屏播放</span><span class="bm-cin-airplay"><svg><use href="#ic-airplay"></use></svg><span>客厅 HomePod · 点击切换 ›</span></span><div style="flex:1"></div><span class="bm-px-pill is-ext"><svg><use href="#ic-tv"></use></svg> 独立扩展输出</span><span class="bm-px-pill">收回本地</span></div><div class="bm-cin-grid"><div class="bm-cin-left"><div class="bm-cin-preview"><div class="bm-mon-bezel"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-11"></use></svg><span class="bm-mon-badge">EXT · 5K · 超分+防挡</span></div><div class="bm-cin-now"><em>正在外接屏幕播放</em><h3>黑神话：悟空 全隐藏剧情与法宝设定逐帧拉片</h3><p>游研社 · 46:18 · AV1 4K · 响度均衡 + 防挡人物工作中</p></div></div><div class="bm-cin-scrub" style="position:relative"><div class="bm-story-tip"><svg viewBox="0 0 320 180"><use href="#thumb-11"></use></svg><span>16:38</span></div><svg class="bm-heat-svg" style="height:22px;margin-bottom:2px" viewBox="0 0 300 20" preserveAspectRatio="none"><path d="M0,20 L0,15 Q30,7 60,13 T120,5 T180,10 T240,3 T300,11 L300,20 Z" fill="rgba(251,114,153,0.34)"/><path d="M0,15 Q30,7 60,13 T120,5 T180,10 T240,3 T300,11" fill="none" stroke="#FB7299" stroke-width="1.5"/></svg><div class="bm-scrubber lg"><div class="bm-scrub-buf" style="width:72%"></div><div class="bm-scrub-fill" style="width:36%"><i class="bm-scrub-knob lg"></i></div></div><div class="bm-cin-times"><span>16:38</span><span>-29:40 / 46:18</span></div></div><div class="bm-cin-transport"><span class="bm-t-jump">↺ 15s</span><span class="bm-t-play">⏸</span><span class="bm-t-jump">15s ↻</span></div><div class="bm-cin-vol"><svg><use href="#ic-vol"></use></svg><div class="bm-vol-track"><i style="width:68%"></i></div><span>68%</span></div><div class="bm-cin-pills"><span class="bm-cpill is-on">弹幕 · 开</span><span class="bm-cpill is-on"><svg><use href="#ic-sparkles"></use></svg> 增强 (3 项开启)</span><span class="bm-cpill">倍速 · 1.25×</span><span class="bm-cpill is-on">画质 · 4K</span><span class="bm-cpill">线路 · 08c</span><span class="bm-cpill">切换扩展/镜像</span></div></div><div class="bm-cin-right"><div class="bm-seg-bar"><span class="is-active">接下来播放</span><span>实时评论 3,920</span><span>合集选集</span></div><div class="bm-side-vlist" style="margin-top:8px;gap:9px"><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-2"></use></svg><span>03:43</span></div><div class="bm-side-vinfo"><b>【A20】A20 LITE &#x27;NEON&#x27; Official Video</b><span class="bm-plain-meta">A2O_WORLD · 291.0万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-3"></use></svg><span>32:07</span></div><div class="bm-side-vinfo"><b>3天2晚深入斐济赶海，挑战米级大马鲛与金枪鱼</b><span class="bm-plain-meta">OK哥环球探海记 · 184.2万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-4"></use></svg><span>08:19</span></div><div class="bm-side-vinfo"><b>“起兵 yes 削藩 no，奉天靖难 gogogo!”</b><span class="bm-plain-meta">推背兔の · 192.4万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-5"></use></svg><span>15:53</span></div><div class="bm-side-vinfo"><b>美国最肥披萨店！全球第一大50斤70000千卡</b><span class="bm-plain-meta">子文又饿了 · 153.0万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-6"></use></svg><span>01:06</span></div><div class="bm-side-vinfo"><b>【EVA-明日香】耗时一年，自制 4K CG 动画重制</b><span class="bm-plain-meta">CG匠人 · 148.9万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div><div class="bm-side-vrow bm-side-touch"><div class="bm-side-vthumb lg"><svg viewBox="0 0 320 180"><use href="#thumb-7"></use></svg><span>18:42</span></div><div class="bm-side-vinfo"><b>苹果 A20 Pro 实测：iPad mini 8 到底多强？</b><span class="bm-plain-meta">影视飓风 · 268.5万</span></div><span class="bm-more-btn" title="查看 UP 主 / 稍后再看">···</span></div></div></div></div></div><div class="bm-redlines"><div class="bm-rl-tag" style="left:28%;top:16%">整条可点 AirPlay 音频胶囊 (HomePod)</div><div class="bm-rl-tag" style="left:28%;top:44%">高能弹幕曲线 + 拖动预览帧</div><div class="bm-rl-tag" style="left:78%;top:52%">单意图推荐队列（··· 进 UP 主页）</div></div></div><div class="fg-pins" id="pins-iPad-L04"></div></div></div><div class="fg-frame-wrap" id="wrap-iPad-L05" data-id="iPad-L05" style="left:4960px;top:3500px"><div class="fg-frame-head"><span class="fg-frame-id">iPad-L05</span><b>横屏 · 全屏播放与零位移手势热区规范 (1133×744 pt)</b><span class="fg-frame-badge">始终深色</span><span class="fg-frame-dim">1133 × 744</span></div><div class="fg-frame-card" data-pin-target="iPad-L05"><div class="bm-artboard" id="board-iPad-L05" data-board-id="iPad-L05" data-theme="dark" data-always-dark="true" style="width:1133px;height:744px">
+    <div class="bm-ios-shell bm-fs-shell">
+      <svg class="bm-p-bg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><use href="#thumb-1"></use></svg>
+      <div class="bm-p-grad-top" style="height:105px"></div>
+      <div class="bm-p-grad-bot" style="height:130px"></div>
+
+      <!-- Unified 3-Slot Fixed-Anchor Top Bar (NO layout drift on show/hide) -->
+      <div class="bm-fs-topbar">
+        <span class="bm-fs-iconbtn" title="退出全屏">‹</span>
+        <div class="bm-fs-header">
+          <span class="bm-ava bm-ava-26" style="background:#FB7299">宇</span>
+          <b>我造了一块会飞的滑板，实测差点上天...</b>
+          <span>神奇阿宇 Ayu</span>
+        </div>
+        <div style="flex:1"></div>
+        <div class="bm-p-telemetry" style="margin-left:0">画质 4K 超清 · 3840×2160 · AV1 3.4 Mbps · 08c · 缓冲 28s</div>
+        <div class="bm-fs-right">
+          <span class="bm-fs-iconbtn" title="缩到底栏继续播放">⌄</span>
+          <span class="bm-fs-iconbtn" title="关闭播放器">✕</span>
+        </div>
+      </div>
+
+      <!-- Translucent Gesture Zone Guides (No Conflict) -->
+      <div class="bm-fs-zones">
+        <div class="bm-zone-top">顶部 22% 下滑：退出全屏 / 收到底栏（高优先级拦截，不带滚外层）</div>
+        <div class="bm-zone-mid">
+          <div class="bm-zone-box left"><b>左 30%</b><span>上下滑 · 屏幕亮度</span></div>
+          <div class="bm-zone-box center">
+            <b>中间 40%</b>
+            <span>下滑 64pt 退全屏 / 收起</span>
+            <span>左右滑 · 进度快进退</span>
+            <span>长按 · 2.0× 倍速</span>
+            <em class="bm-anchor-badge">Δx=0, Δy=0 原地纯透明度淡入淡出</em>
+          </div>
+          <div class="bm-zone-box right"><b>右 30%</b><span>上下滑 · 系统真实音量<br>(MPVolumeView)</span></div>
+        </div>
+      </div>
+
+      <!-- Full Level-0 Fixed-Anchor Bottom Bar -->
+      <div class="bm-p-bot" style="left:18px;right:18px;bottom:14px">
+        <svg class="bm-heat-svg" style="height:22px" viewBox="0 0 300 20" preserveAspectRatio="none">
+          <path d="M0,20 L0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9 L300,20 Z" fill="rgba(251,114,153,0.34)"/>
+          <path d="M0,16 Q25,8 50,14 T100,6 T150,12 T200,4 T250,13 T300,9" fill="none" stroke="#FB7299" stroke-width="1.5"/>
+        </svg>
+        <div class="bm-scrubber"><div class="bm-scrub-buf" style="width:55%"></div><div class="bm-scrub-fill" style="width:28%"><i class="bm-scrub-knob"></i></div></div>
+        <div class="bm-p-ctrls">
+          <span class="bm-p-ic">⏸</span>
+          <span class="bm-p-time">02:48 / 09:57</span>
+          <div style="flex:1"></div>
+          <span class="bm-p-chip pink"><svg><use href="#ic-sparkles"></use></svg> +1.7dB 超分</span>
+          <span class="bm-p-chip pink">Hi-Res 无损</span>
+          <span class="bm-p-chip">4K 超清</span>
+          <span class="bm-p-chip">1.25×</span>
+          <span class="bm-p-ic pink"><svg><use href="#ic-danmaku"></use></svg></span>
+          <span class="bm-p-ic"><svg><use href="#ic-tv"></use></svg></span>
+          <span class="bm-p-ic"><svg><use href="#ic-airplay"></use></svg></span>
+          <span class="bm-p-ic"><svg><use href="#ic-pip"></use></svg></span>
+          <span class="bm-p-ic"><svg><use href="#ic-full"></use></svg></span>
+        </div>
+      </div>
+    </div>
+    <div class="bm-redlines"><div class="bm-rl-tag" style="left:50%;top:6%">单 HStack 固定锚点顶栏：呼出/消失 Δx=0</div><div class="bm-rl-tag" style="left:50%;top:50%">三区手势互斥热区 + 原地纯透明度动画</div><div class="bm-rl-tag" style="left:50%;top:91%">Level 0 全展开底栏（无偏移 offset 漂移）</div></div></div><div class="fg-pins" id="pins-iPad-L05"></div></div></div>
+      </div>
+      <div class="fg-hint-bar" id="hint-bar">拖拽空白处平移 · 滚轮/双指缩放 · 点击左侧图层直接定位画板</div>
+    </main>
+    <aside class="fg-right">
+      <div class="fg-panel-title">检查器 Inspector</div>
+      <div class="fg-ins-card" id="ins-detail"></div>
+      <div class="fg-ins-card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h4>评审批注 (<span id="pin-count">0</span>)</h4>
+          <button class="fg-tbtn is-on" id="btn-copy-md" style="padding:3px 9px;font-size:11px">复制评审 Markdown</button>
+        </div>
+        <div id="pin-list" style="display:flex;flex-direction:column;gap:7px"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const BOARDS = {"DS-01": {"id": "DS-01", "title": "Design Tokens & 核心组件对比", "device": "Design System Sheet", "w": 1280, "h": 840, "alwaysDark": false, "files": ["Sources/BiliMac/Components.swift", "Sources/BiliMac/iPadNavigation.swift", "Sources/BiliMac/RootView.swift"], "notes": ["1:1 沿用 BiliMac 现有色值：深色极简纯黑/深灰，浅色采用 B 站樱花粉轻磨砂质感。", "直观展示为什么原版会显得小：竖屏 4 列 165pt → 重构后竖屏 2 列 344pt（单封面视觉面积 ×4.4 倍）。", "图标语义统一（Build 13 对齐）：历史记录 = clock 钟表，稍后再看 = rectangle.stack.badge.play 播放队列；全面实行阶段 2 六大工程铁律。"], "x": 120, "y": 120}, "SPEC-01": {"id": "SPEC-01", "title": "SPEC-01 · 触控单一意图与防误触规范", "device": "Engineering Contract", "w": 1280, "h": 860, "alwaysDark": false, "files": ["Sources/BiliMac/DetailView.swift", "Sources/BiliMac/Components.swift", "Sources/BiliMac/iPadNavigation.swift", "Sources/BiliMac/RootView.swift"], "notes": ["根治 Build 16 右侧推荐栏与卡片误触问题：整卡 / 整行单一意图仅触发播放视频。", "UP 主名降级为纯文本展示，不再内嵌易点歪的文字链接；想看 UP 主页统一走「44pt ··· / 长按菜单」或详情页「56pt UP 名片整行」。", "固化历史记录 (clock) 与稍后再看 (rectangle.stack.badge.play) 跨端图标语义统一。"], "x": 1480, "y": 120}, "SPEC-02": {"id": "SPEC-02", "title": "SPEC-02 · 断点像素预算与零位移显隐契约", "device": "Engineering Contract", "w": 1280, "h": 920, "alwaysDark": false, "files": ["Sources/BiliMac/PlayerSurface.swift", "Sources/BiliMac/PlayerController.swift", "Sources/BiliMac/Motion.swift"], "notes": ["针对 1133 / 744 / 712 / 480 pt 四个真实 iPad mini 宽度给出严格像素分配与自动降级规则，极端超长态下保证 0 重叠。", "根治全屏控制栏显隐漂移问题：彻底禁用 .offset(y:) 与依赖于 show 状态的布局重算，顶栏/底栏采用固定锚点 + 纯 opacity 淡入淡出（Δx=0, Δy=0）。", "单双击改用低延迟手势识别，缩短单击呼出等待感，做到真跟手、待在原地。"], "x": 2840, "y": 120}, "Mac-01": {"id": "Mac-01", "title": "macOS 首页推荐 (1280×800)", "device": "macOS Desktop", "w": 1280, "h": 800, "alwaysDark": false, "files": ["Sources/BiliMac/RootView.swift", "Sources/BiliMac/Pages.swift"], "notes": ["8pt 黑色外框 + 双层圆角卡片（左侧 250px Sidebar + 右侧 TintedPanel 主面板）。", "TopBar 含浏览历史前进后退、搜索框、深浅切换、设置和登录。", "桌面端 4 列网格（214~330pt）配悬停粉色圆角播放按钮，信息密度高。"], "x": 120, "y": 1200}, "Mac-02": {"id": "Mac-02", "title": "macOS 视频详情与弹幕 (1280×800)", "device": "macOS Desktop", "w": 1280, "h": 800, "alwaysDark": false, "files": ["Sources/BiliMac/DetailView.swift", "Sources/BiliMac/PlayerSurface.swift"], "notes": ["左侧收起为 64pt IconRail，中间 16:9 播放器带顶部详细码率/节点状态条与防遮挡弹幕。", "播放器下方依次排列标题、三连交互胶囊、简介正文与评论区。", "右侧 320px 固定面板：UP 主头图名片、+ 关注、相关推荐列表（可自动连播）。"], "x": 1480, "y": 1200}, "Mac-03": {"id": "Mac-03", "title": "macOS 精选沉浸流 (1280×800)", "device": "macOS Desktop (Always Dark)", "w": 1280, "h": 800, "alwaysDark": true, "files": ["Sources/BiliMac/FeaturedView.swift"], "notes": ["精选页在代码层面强制深色模式，保留左侧 64pt IconRail，右侧全画幅铺满。", "顶部一体式标题条含 UP 头像、视频标题与 4K/AV1/缓冲状态。", "底部集成上下条切换 ↑ ↓、点赞/投币/收藏计数与 1/11 进度。"], "x": 2840, "y": 1200}, "Mac-04": {"id": "Mac-04", "title": "macOS 设置页 (1280×800)", "device": "macOS Desktop", "w": 1280, "h": 800, "alwaysDark": false, "files": ["Sources/BiliMac/SettingsPage.swift"], "notes": ["双栏结构：左侧 210px 导航目录（通用、线路、播放、信息显示、弹幕、账号、快捷键）。", "核心特色控件：海外 CDN 线路测速卡片（08c 72.6M 粉色高亮）、画质优先级序列链条。", "开关统一采用 PinkToggleStyle。"], "x": 4200, "y": 1200}, "iPad-P01": {"id": "iPad-P01", "title": "竖屏 · 首页推荐 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait", "w": 744, "h": 1133, "alwaysDark": false, "files": ["Sources/BiliMac/RootView.swift", "Sources/BiliMac/Pages.swift", "Sources/BiliMac/Components.swift", "Sources/BiliMac/iPadNavigation.swift"], "notes": ["取消 Mac 8pt 黑色外框与固定侧栏，采用无边界 Edge-to-edge 满屏画布。", "竖屏 Feed 改为 2 列大封面（344pt ≈ 5.4cm 宽），单张封面面积放大 4.4 倍，字号抬高至 15pt，清晰且好点。", "顶部精简为「下午好 + 推荐/热门/排行 + 搜索 + 头像」，底部悬浮迷你播放器药丸 + iPadOS 玻璃态胶囊 Tab Bar。"], "x": 120, "y": 2180}, "iPad-P02": {"id": "iPad-P02", "title": "竖屏 · 视频详情吸顶播放 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait", "w": 744, "h": 1133, "alwaysDark": false, "files": ["Sources/BiliMac/DetailView.swift", "Sources/BiliMac/PlayerSurface.swift", "Sources/BiliMac/Comments.swift"], "notes": ["744×418.5pt 16:9 播放器吸顶固定，下滑看简介或刷评论时视频永远停留在视野顶部。", "播放器右上角放置触控大胶囊：超分+响度状态、PiP、以及一键「外接输出」按钮。", "播放器正下方用原生分段 Tab（简介与推荐 | 评论 8,162 | 选集）取代超长单页滚动，内嵌精选热评预览卡。"], "x": 940, "y": 2180}, "iPad-P03": {"id": "iPad-P03", "title": "竖屏 · 精选沉浸刷视频 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait (Always Dark)", "w": 744, "h": 1133, "alwaysDark": true, "files": ["Sources/BiliMac/FeaturedView.swift"], "notes": ["单手握持友好的「上下滑动」全屏刷视频体验，16:9 画面居中呈现、背景渲染柔和专辑封面光晕。", "所有高频操作（头像关注、点赞、投币、收藏、弹出的评论抽屉、外接投屏）收敛到右侧大拇指热区竖排。", "底部直接整合悬浮进度条与深色玻璃态 TabBar，告别桌面端细小控制栏。"], "x": 1760, "y": 2180}, "iPad-P04": {"id": "iPad-P04", "title": "竖屏 · 动态与直播发现 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait", "w": 744, "h": 1133, "alwaysDark": false, "files": ["Sources/BiliMac/LiveNow.swift", "Sources/BiliMac/LiveHome.swift", "Sources/BiliMac/Pages.swift"], "notes": ["关注 UP 正在直播的横向头像环置顶展示，粉色 LIVE 光环直观唤醒。", "全部动态 / 视频投稿 / 正在直播 三段筛选，下方统一采用 2 列 344pt 大图卡片。", "直播卡片右上角带人气数与 LIVE 徽章，点击支持直接进房或投屏。"], "x": 2580, "y": 2180}, "iPad-P05": {"id": "iPad-P05", "title": "竖屏 · 我的空间与触控设置 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait", "w": 744, "h": 1133, "alwaysDark": false, "files": ["Sources/BiliMac/iPadNavigation.swift", "Sources/BiliMac/SettingsPage.swift", "Sources/BiliMac/DownloadViews.swift"], "notes": ["将原本分散在 Mac 左侧栏底部的「历史 / 稍后再看 / 收藏 / 缓存 / 设置」聚合成原生 Bento 卡片。", "账号卡片内置浅色/深色/跟随系统三档外观切换与硬币、大会员等级信息。", "底部保留 iPadOS Inset Grouped 风格设置入口，突出外接显示、超分、响度均衡与节点速度。"], "x": 3400, "y": 2180}, "iPad-P06": {"id": "iPad-P06", "title": "竖屏 · 搜索与 UP 主主页触控流 (744×1133 pt)", "device": "iPad mini 8.3\" Portrait", "w": 744, "h": 1133, "alwaysDark": false, "files": ["Sources/BiliMac/SearchResults.swift", "Sources/BiliMac/Space.swift"], "notes": ["上半区为触控搜索视图：圆角搜索胶囊 + 快捷历史/筛选芯片 + 2 列大封面结果卡（整卡单击直接播放，不再误触）。", "下半区嵌入从「··· / 56pt UP 名片」点进来的 UP 主个人空间：渐变 Banner + 52pt 头像 + + 关注按钮 + 投稿/合集触控切换。", "全页保持 0pt 外框与最小 44pt 可点热区。"], "x": 4220, "y": 2180}, "iPad-L01": {"id": "iPad-L01", "title": "横屏 · 首页推荐 3 列大封面 (1133×744 pt)", "device": "iPad mini 8.3\" Landscape", "w": 1133, "h": 744, "alwaysDark": false, "files": ["Sources/BiliMac/RootView.swift", "Sources/BiliMac/Pages.swift", "Sources/BiliMac/iPadNavigation.swift"], "notes": ["采用 iPadOS 18/26 规范的「顶部居中悬浮 Pill TabBar」，彻底去掉左侧固定导航栏，将 1133pt 全宽还给内容。", "3 列大封面每张 350pt ≈ 5.5cm 宽，与竖屏 2 列（344pt）保持几乎完全一致的物理阅读舒适度。", "顶部右侧内置快捷搜索药丸与头像，单行精简展示 4 个继续观看卡片。"], "x": 120, "y": 3500}, "iPad-L02": {"id": "iPad-L02", "title": "横屏 · 视频详情双栏 + 单意图推荐栏 (1133×744 pt)", "device": "iPad mini 8.3\" Landscape", "w": 1133, "h": 744, "alwaysDark": false, "files": ["Sources/BiliMac/DetailView.swift", "Sources/BiliMac/Comments.swift", "Sources/BiliMac/PlayerSurface.swift"], "notes": ["针对 1133pt 横屏做「64% 影院播放器 + 36% 交互抽屉」。右栏顶部可真实点击切换「相关推荐 | 评论 8,162 | 选集」。", "核心防误触改进（默认显示）：右侧相关推荐栏改为 132×74 大缩略图单意图行——整行只触发播放视频，UP 名纯文本展示，进主页只走右侧独立 44pt「···」或长按菜单！", "左栏播放器集成顶栏防重叠、顶部下拉收起抓手胶囊及底栏 `···` 渐进折叠；下方专设 56pt 高 UP 名片栏。"], "x": 1330, "y": 3500}, "iPad-L03": {"id": "iPad-L03", "title": "横屏 · 直播间双栏弹幕 (1133×744 pt)", "device": "iPad mini 8.3\" Landscape", "w": 1133, "h": 744, "alwaysDark": false, "files": ["Sources/BiliMac/Live.swift", "Sources/BiliMac/LiveDanmaku.swift"], "notes": ["68% 左侧直播画面 + 32% 右侧实时聊天室，粉丝勋章、醒目留言 SC、弹幕输入框互不遮挡。", "左上角集成 LIVE 人气徽章，右上角支持「原画 / PiP / 外接输出」一键流转。", "底部互动栏直接展示直播间标题、主播开播时长与快捷表情发送。"], "x": 2540, "y": 3500}, "iPad-L04": {"id": "iPad-L04", "title": "横屏 · 外接显示器影院遥控台 (1133×744 pt)", "device": "iPad mini 8.3\" External Cinema Remote (Always Dark)", "w": 1133, "h": 744, "alwaysDark": true, "files": ["Sources/BiliMac/iOSMediaSession.swift", "Sources/BiliMac/PlayerSurface.swift"], "notes": ["完整同步 Build 10–15 影院能力：外接 4K / Studio Display 独立流 + 合盖锁屏续播 + 全区域整胶囊可点的 AirPlay（自动连接客厅 HomePod）。", "进度条上方集成「高能弹幕热力曲线」与「拖动缩略图预览」；底部提供 ✨ 增强菜单（超分 / 响度 / 人声 / 防挡人物）。", "右侧「接下来播放」同样严格遵守单意图防误触规范。"], "x": 3750, "y": 3500}, "iPad-L05": {"id": "iPad-L05", "title": "横屏 · 全屏播放与零位移手势热区规范 (1133×744 pt)", "device": "iPad mini 8.3\" Fullscreen Spec (Always Dark)", "w": 1133, "h": 744, "alwaysDark": true, "files": ["Sources/BiliMac/RootView.swift", "Sources/BiliMac/PlayerSurface.swift", "Sources/BiliMac/Platform.swift"], "notes": ["顶栏三段单 HStack 固定锚点：[‹ 退出全屏] + 标题 | InfoStrip | [⌄ 缩到底栏] [✕ 关闭]，呼出与自动消失过程 Δx=0, Δy=0 不再漂移或撞车。", "全屏手势三区完全互斥：左 30% 屏幕亮度、右 30% 系统真实音量（MPVolumeView）、顶 22% 及中 40% 下滑退全屏/收到底栏。", "底栏空间充裕，Level 0 完整展示超分/响度、Hi-Res、清晰度、倍速、弹幕、外接、AirPlay、PiP 与退出全屏。"], "x": 4960, "y": 3500}};
+  const vp = document.getElementById('viewport');
+  const world = document.getElementById('world');
+  const zLbl = document.getElementById('z-lbl');
+  const hint = document.getElementById('hint-bar');
+  let scale = 0.34, tx = 40, ty = 30;
+  let dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+  let selectedId = 'SPEC-01';
+  let commentMode = false;
+  let pins = [];
+  try { pins = JSON.parse(localStorage.getItem('bilimac_figma_pins_v1') || '[]'); } catch (e) {}
+
+  function applyTransform() {
+    world.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    zLbl.textContent = Math.round(scale * 100) + '%';
+  }
+
+  function fitAll() {
+    const rect = vp.getBoundingClientRect();
+    const s = Math.min((rect.width - 60) / 6250, (rect.height - 60) / 4400);
+    scale = Math.max(0.16, Math.min(0.65, s));
+    tx = 28; ty = 18;
+    applyTransform();
+  }
+
+  function focusBoard(id) {
+    const b = BOARDS[id]; if (!b) return;
+    selectedId = id;
+    renderInspector();
+    const rect = vp.getBoundingClientRect();
+    const s = Math.min((rect.width - 80) / b.w, (rect.height - 80) / b.h, 1.0);
+    scale = Math.max(0.25, s);
+    tx = (rect.width - b.w * scale) / 2 - b.x * scale;
+    ty = (rect.height - b.h * scale) / 2 - b.y * scale;
+    applyTransform();
+  }
+
+  function renderInspector() {
+    const b = BOARDS[selectedId];
+    document.querySelectorAll('.fg-layer-btn').forEach(el => el.classList.toggle('is-sel', el.dataset.jump === selectedId));
+    document.querySelectorAll('.fg-frame-wrap').forEach(el => el.classList.toggle('is-sel', el.dataset.id === selectedId));
+    document.getElementById('ins-detail').innerHTML = `
+      <h4>${b.id} · ${b.title}</h4>
+      <div class="fg-ins-meta">${b.device} · ${b.w} × ${b.h} pt</div>
+      <ul class="fg-ins-ul">${b.notes.map(n => `<li>${n}</li>`).join('')}</ul>
+      <div>${b.files.map(f => `<span class="fg-file-chip">${f}</span>`).join('')}</div>
+    `;
+  }
+
+  function renderPins() {
+    document.querySelectorAll('.fg-pins').forEach(c => c.innerHTML = '');
+    const list = document.getElementById('pin-list');
+    list.innerHTML = pins.length ? '' : '<div style="font-size:11.5px;color:#71717A">点击顶部「💬 批注模式」，即可在任意画板上打点留言。</div>';
+    document.getElementById('pin-count').textContent = pins.length;
+    pins.forEach((p, idx) => {
+      const host = document.getElementById('pins-' + p.boardId);
+      if (host) {
+        const dot = document.createElement('div');
+        dot.className = 'fg-pin';
+        dot.style.left = (p.px * 100) + '%';
+        dot.style.top = (p.py * 100) + '%';
+        dot.textContent = idx + 1;
+        dot.title = p.text;
+        host.appendChild(dot);
+      }
+      const row = document.createElement('div');
+      row.className = 'fg-pin-item';
+      row.innerHTML = `<div class="fg-pin-item-h"><span>#${idx + 1} · ${p.boardId}</span><button class="fg-pin-del" data-i="${idx}">删除</button></div><div>${p.text}</div>`;
+      row.querySelector('.fg-pin-del').onclick = () => { pins.splice(idx, 1); savePins(); };
+      list.appendChild(row);
+    });
+  }
+
+  function savePins() {
+    try { localStorage.setItem('bilimac_figma_pins_v1', JSON.stringify(pins)); } catch (e) {}
+    renderPins();
+  }
+
+  vp.addEventListener('pointerdown', e => {
+    if (commentMode) {
+      const card = e.target.closest('[data-pin-target]');
+      if (card) {
+        const r = card.getBoundingClientRect();
+        const px = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        const py = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+        const text = window.prompt('输入对 ' + card.dataset.pinTarget + ' 此处的修改意见：');
+        if (text && text.trim()) {
+          pins.push({ boardId: card.dataset.pinTarget, px, py, text: text.trim() });
+          savePins();
+        }
+        return;
+      }
+    }
+    const wrap = e.target.closest('.fg-frame-wrap');
+    if (wrap && e.detail === 2) { focusBoard(wrap.dataset.id); return; }
+    if (wrap) { selectedId = wrap.dataset.id; renderInspector(); }
+    dragging = true; sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
+    vp.classList.add('is-panning');
+  });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    tx = stx + (e.clientX - sx); ty = sty + (e.clientY - sy);
+    applyTransform();
+  });
+  window.addEventListener('pointerup', () => { dragging = false; vp.classList.remove('is-panning'); });
+
+  vp.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = vp.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) < 4) {
+      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const next = Math.max(0.16, Math.min(1.6, scale * factor));
+      tx = mx - (mx - tx) * (next / scale);
+      ty = my - (my - ty) * (next / scale);
+      scale = next;
+    } else {
+      tx -= e.deltaX; ty -= e.deltaY;
+    }
+    applyTransform();
+  }, { passive: false });
+
+  document.querySelectorAll('[data-jump]').forEach(btn => btn.onclick = () => focusBoard(btn.dataset.jump));
+  document.getElementById('z-in').onclick = () => { scale = Math.min(1.6, scale * 1.2); applyTransform(); };
+  document.getElementById('z-out').onclick = () => { scale = Math.max(0.16, scale / 1.2); applyTransform(); };
+  document.getElementById('z-fit').onclick = fitAll;
+  document.getElementById('z-100').onclick = () => { scale = 1; applyTransform(); };
+
+  function setTheme(t) {
+    document.getElementById('th-dark').classList.toggle('is-on', t === 'dark');
+    document.getElementById('th-light').classList.toggle('is-on', t === 'light');
+    document.querySelectorAll('.bm-artboard').forEach(el => {
+      el.dataset.theme = el.dataset.alwaysDark === 'true' ? 'dark' : t;
+    });
+  }
+  document.getElementById('th-dark').onclick = () => setTheme('dark');
+  document.getElementById('th-light').onclick = () => setTheme('light');
+  document.getElementById('btn-redline').onclick = e => {
+    e.currentTarget.classList.toggle('is-on');
+    document.body.classList.toggle('show-redlines');
+  };
+  document.getElementById('btn-comment').onclick = e => {
+    commentMode = !commentMode;
+    e.currentTarget.classList.toggle('is-on', commentMode);
+    vp.classList.toggle('is-comment', commentMode);
+    hint.textContent = commentMode ? '批注模式已开启：点击任意画板位置打点并填写建议' : '拖拽空白处平移 · 滚轮/双指缩放 · 点击左侧图层直接定位画板';
+  };
+  document.getElementById('btn-copy-md').onclick = () => {
+    const md = pins.map((p, i) => `${i + 1}. [${p.boardId}] (${Math.round(p.px * 100)}%, ${Math.round(p.py * 100)}%): ${p.text}`).join('\n') || '暂无批注';
+    navigator.clipboard?.writeText(md);
+    alert('已复制 ' + pins.length + ' 条评审意见到剪贴板！');
+  };
+
+  document.querySelectorAll('.bm-seg-bar span[data-pane]').forEach(tab => {
+    tab.addEventListener('pointerdown', e => e.stopPropagation());
+    tab.onclick = e => {
+      e.stopPropagation();
+      const host = tab.closest('.bm-tab-host'); if (!host) return;
+      const pane = tab.dataset.pane;
+      host.querySelectorAll('.bm-seg-bar span[data-pane]').forEach(t => t.classList.toggle('is-active', t === tab));
+      host.querySelectorAll('[data-pane-body]').forEach(p => p.classList.toggle('is-on', p.dataset.paneBody === pane));
+    };
+  });
+
+  fitAll();
+  renderInspector();
+  renderPins();
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Search box state: history, bilibili 热搜, and live suggestions.
 @MainActor
@@ -78,6 +80,7 @@ final class SearchModel: ObservableObject {
 
 // MARK: - Text field without the system completion / AutoFill panel
 
+#if os(macOS)
 final class SearchNSTextField: NSTextField {
     var onFocus: ((Bool) -> Void)?
 
@@ -164,9 +167,8 @@ struct SearchTextField: NSViewRepresentable {
         guard context.coordinator.placeholder != placeholder else { return }
         context.coordinator.placeholder = placeholder
         f.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
-            .foregroundColor: NSColor(name: nil) { a in
-                a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.42) : NSColor(hex: 0x9499A0)
-            }, .font: NSFont.systemFont(ofSize: 14.5),
+            .foregroundColor: PlatformColor.themePlaceholder,
+            .font: PlatformFont.systemFont(ofSize: 14.5),
         ])
     }
 
@@ -213,12 +215,42 @@ struct SearchTextField: NSViewRepresentable {
         }
     }
 }
+#elseif os(iOS)
+struct SearchTextField: View {
+    @Binding var text: String
+    let placeholder: String
+    var onFocus: (Bool) -> Void
+    var onEdit: () -> Void = {}
+    var onSubmit: () -> Void
+    var onMove: (Int) -> Void
+    var onCancel: () -> Void
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 14.5))
+            .foregroundStyle(Theme.text)
+            .submitLabel(.search)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .focused($isFocused)
+            .onChange(of: isFocused) { _, f in onFocus(f) }
+            .onChange(of: text) { _, _ in onEdit() }
+            .onSubmit(onSubmit)
+            .onReceive(NotificationCenter.default.publisher(for: .init("BiliMacFocusSearch"))) { _ in
+                isFocused = true
+            }
+    }
+}
+#endif
 
 // MARK: - Search box + dropdown
 
 struct SearchBox: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var search: SearchModel
+    var maxWidth: CGFloat = 420
     @State private var focused = false
     @State private var open = false
 
@@ -242,8 +274,9 @@ struct SearchBox: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 16)
-        .frame(width: 420, height: 44)
+        .padding(.horizontal, Platform.isIOS && maxWidth < 300 ? 12 : 16)
+        .frame(minWidth: Platform.isIOS ? min(110, maxWidth) : 420, maxWidth: maxWidth)
+        .frame(height: Platform.isIOS ? 40 : 44)
         .background(focused ? Color.dyn(0x2A2A2A, 0xFFFFFF) : Theme.raised, in: Capsule())
         .overlay(Capsule().strokeBorder(focused ? Color.dyn(0xFFFFFF, 0xFB7299) : .clear, lineWidth: 1.5))
         .animation(Motion.press, value: focused)
@@ -263,7 +296,7 @@ struct SearchBox: View {
     private func pick(_ q: String) {
         withAnimation(Motion.exit) { open = false }
         app.submitSearch(q)
-        NSApp.keyWindow?.makeFirstResponder(nil)
+        Platform.endEditing()
     }
 }
 

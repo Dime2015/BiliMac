@@ -42,6 +42,21 @@ SDK=$(/usr/libexec/PlistBuddy -c "Print Version" "$(xcrun --show-sdk-path)/SDKSe
 vtool -set-build-version macos 14.0 "$SDK" -replace -output "$APP/Contents/MacOS/BiliMac" "$APP/Contents/MacOS/BiliMac" 2>/dev/null
 cp Resources/AppIcon.icns Resources/Logo.png "$APP/Contents/Resources/"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
+if [[ -d Resources/AppIcon.icon ]] && xcrun --find actool >/dev/null 2>&1; then
+  ICON_STAGE="$(mktemp -d)"
+  xcrun actool Resources/AppIcon.icon \
+    --compile "$ICON_STAGE" \
+    --output-partial-info-plist "$ICON_STAGE/partial.plist" \
+    --app-icon AppIcon \
+    --include-all-app-icons \
+    --enable-on-demand-resources NO \
+    --development-region en \
+    --target-device mac \
+    --minimum-deployment-target 14.0 \
+    --platform macosx >/dev/null
+  [[ -f "$ICON_STAGE/Assets.car" ]] && cp "$ICON_STAGE/Assets.car" "$APP/Contents/Resources/"
+  rm -rf "$ICON_STAGE"
+fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -57,6 +72,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>BiliMac</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>1.3.0</string>
   <key>CFBundleVersion</key><string>6</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

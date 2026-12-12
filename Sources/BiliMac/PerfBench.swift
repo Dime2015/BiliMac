@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import QuartzCore
 
@@ -307,3 +308,10 @@ extension AppModel {
         return nil
     }
 }
+#else
+@MainActor
+final class FrameMeter {
+    static var current: FrameMeter?
+    static func mark(_ what: String) {}
+}
+#endif

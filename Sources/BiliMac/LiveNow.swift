@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // Ways into live rooms besides search: followed streamers who are live (动态 + sidebar), and 直播中 badges
 // next to an uploader's name when they are streaming.
@@ -67,21 +70,59 @@ final class LiveNowCenter: ObservableObject {
         .map { $0.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
 
     private var pollTask: Task<Void, Never>?
+    private var lastPollAt: Date = .distantPast
+    private var shouldPoll = false
     private var cache: [Int: (room: LiveNow?, at: Date)] = [:]
     private var pending: [Int: Task<[Int: LiveNow]?, Never>] = [:]
+    #if os(iOS)
+    private var isBackgrounded = false
+    private var lifecycleTokens: [NSObjectProtocol] = []
+
+    init() {
+        let nc = NotificationCenter.default
+        lifecycleTokens.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isBackgrounded = true
+                self.pollTask?.cancel()
+                self.pollTask = nil
+            }
+        })
+        lifecycleTokens.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isBackgrounded = false
+                if self.shouldPoll && (AppModel.shared.account.loggedIn || Self.testUIDs != nil) && !Env.demo && self.pollTask == nil {
+                    self.startPolling()
+                }
+            }
+        })
+    }
+    #endif
 
     func startPolling() {
+        shouldPoll = true
+        #if os(iOS)
+        isBackgrounded = (UIApplication.shared.applicationState == .background)
+        guard !isBackgrounded else { return }
+        #endif
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refreshFollowed()
+                if let self, Date().timeIntervalSince(self.lastPollAt) >= 115 {
+                    self.lastPollAt = Date()
+                    await self.refreshFollowed()
+                }
                 try? await Task.sleep(for: .seconds(120))
             }
         }
     }
 
     func stop() {
+        shouldPoll = false
         pollTask?.cancel()
+        pollTask = nil
+        lastPollAt = .distantPast
         followed = []
         followedCount = 0
     }

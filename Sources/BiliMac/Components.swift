@@ -1,4 +1,3 @@
-import AppKit
 import CoreImage
 import SwiftUI
 
@@ -6,30 +5,6 @@ extension Color {
     init(hex: UInt32, alpha: Double = 1) {
         self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255, opacity: alpha)
-    }
-}
-
-extension NSColor {
-    convenience init(hex: UInt32, alpha: CGFloat = 1) {
-        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-    }
-}
-
-extension NSColor {
-    /// Primary text for AppKit views (the search field), following the appearance.
-    static let themeText = NSColor(name: nil) { a in
-        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : NSColor(hex: 0x18191C)
-    }
-}
-
-extension Color {
-    /// A colour that follows the appearance it is drawn in (the app setting, or the forced-dark player).
-    static func dyn(_ dark: NSColor, _ light: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { a in a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
-    }
-    static func dyn(_ dark: UInt32, _ light: UInt32, darkAlpha: CGFloat = 1, lightAlpha: CGFloat = 1) -> Color {
-        dyn(NSColor(hex: dark, alpha: darkAlpha), NSColor(hex: light, alpha: lightAlpha))
     }
 }
 
@@ -62,8 +37,8 @@ extension Theme {
 
     /// Header tint from a cover's average colour: deep in dark mode, a pale wash in light mode.
     static func tint(hue h: CGFloat, saturation s: CGFloat) -> Color {
-        Color.dyn(NSColor(hue: h, saturation: min(max(s * 1.25, 0.25), 0.62), brightness: 0.36, alpha: 1),
-            NSColor(hue: h, saturation: min(max(s * 0.55, 0.12), 0.28), brightness: 0.97, alpha: 1))
+        Color.dyn(PlatformColor(hue: h, saturation: min(max(s * 1.25, 0.25), 0.62), brightness: 0.36, alpha: 1),
+            PlatformColor(hue: h, saturation: min(max(s * 0.55, 0.12), 0.28), brightness: 0.97, alpha: 1))
     }
     static func tint(hex dark: UInt32, light: UInt32) -> Color { Color.dyn(dark, light) }
 }
@@ -74,22 +49,25 @@ extension Theme {
 final class TintCache {
     static let shared = TintCache()
     private var cache: [URL: Color] = [:]
-    private let ctx = CIContext(options: [.workingColorSpace: NSNull()])
+    nonisolated private static let ctx = CIContext(options: [.workingColorSpace: NSNull()])
 
     func tint(for url: URL?) async -> Color? {
         guard let url else { return nil }
         if let c = cache[url] { return c }
         guard let img = await ImageCache.shared.load(thumbnail(url, width: 160) ?? url),
-              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let ci = CIImage(cgImage: cg)
-        guard let f = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: ci, kCIInputExtentKey: CIVector(cgRect: ci.extent)]),
-              let out = f.outputImage else { return nil }
-        var px = [UInt8](repeating: 0, count: 4)
-        ctx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
-        let ns = NSColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0
-        ns.usingColorSpace(.sRGB)?.getHue(&h, saturation: &s, brightness: &b, alpha: nil)
-        let c = Theme.tint(hue: h, saturation: s)
+              let cg = img.platformCGImage else { return nil }
+        let hs: (h: CGFloat, s: CGFloat)? = await Task.detached(priority: .utility) {
+            let ci = CIImage(cgImage: cg)
+            guard let f = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: ci, kCIInputExtentKey: CIVector(cgRect: ci.extent)]),
+                  let out = f.outputImage else { return nil }
+            var px = [UInt8](repeating: 0, count: 4)
+            Self.ctx.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+            let pc = PlatformColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+            return pc.srgbHueSaturation
+        }.value
+        guard let hs else { return nil }
+        let c = Theme.tint(hue: hs.h, saturation: hs.s)
+        if cache.count > 120 { cache.removeAll() }
         cache[url] = c
         return c
     }
@@ -108,7 +86,7 @@ struct TintedPanel<Content: View>: View {
                 .animation(.easeOut(duration: 0.6), value: tint)
             content()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
     }
 }
 
@@ -264,10 +242,17 @@ struct OwnerLink: View {
     var font: Font = .system(size: 12.5)
     var color: Color = Theme.meta
     var hoverColor: Color = Theme.text
+    /// On iPadOS cards use single-intent video open + sibling ··· menu, so nested channel taps are opt-in only.
+    var allowTapOnIOS: Bool = false
     @State private var hover = false
 
     var body: some View {
-        if let mid, mid > 0, !name.isEmpty {
+        #if os(iOS)
+        let clickable = allowTapOnIOS && (mid ?? 0) > 0 && !name.isEmpty
+        #else
+        let clickable = (mid ?? 0) > 0 && !name.isEmpty
+        #endif
+        if clickable, let mid {
             // Its own button: nested in a card's button, the inner one takes the click.
             Button { AppModel.shared.go(.space(mid)) } label: {
                 Text(name)
@@ -278,10 +263,12 @@ struct OwnerLink: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if os(macOS)
             .onHover { inside in
                 hover = inside
                 if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
             }
+            #endif
             .help(L("查看 UP 主主页"))
         } else {
             Text(name).font(font).foregroundStyle(color).lineLimit(1)
@@ -293,11 +280,103 @@ struct ShelfCard: View {
     let card: VideoCard
     /// 排行榜 position, shown before the channel.
     var rank: Int? = nil
+    var removeAction: ((VideoCard) -> Void)? = nil
+    var onOpen: (() -> Void)? = nil
     @State private var hover = false
+    #if os(iOS)
+    @State private var heroAnchor = HeroAnchorRef()
+    #endif
+
+    private func performOpen() {
+        if let onOpen {
+            onOpen()
+        } else {
+            #if os(iOS)
+            HeroTransitionCoordinator.shared.openWithHero(card: card, sourceAnchor: heroAnchor, sourceRadius: 14, app: AppModel.shared)
+            #else
+            AppModel.shared.open(card)
+            #endif
+        }
+    }
 
     var body: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                performOpen()
+            } label: {
+                VStack(alignment: .leading, spacing: 9) {
+                    Cover(url: card.cover, width: 640, radius: 14)
+                        .overlay(alignment: .topTrailing) {
+                            if let badge = card.badge, !badge.isEmpty {
+                                Text(badge)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Theme.pink, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .padding(8)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration, radius: 6) }
+                        .overlay(alignment: .bottom) { ProgressLine(card: card) }
+                        .background(HeroAnchorView(ref: heroAnchor))
+                        .modifier(HeroSourceMaskModifier(bvid: card.bvid))
+                    Text(highlightedTitle)
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(2)
+                        .lineSpacing(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+                        .foregroundStyle(Theme.text)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableCard)
+
+            HStack(spacing: 4) {
+                Button {
+                    performOpen()
+                } label: {
+                    HStack(spacing: 0) {
+                        if let lead = metaLead { Text(lead + " · ").fixedSize() }
+                        if !card.owner.isEmpty {
+                            Text(card.owner).layoutPriority(1)
+                        }
+                        if let tail = metaTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.meta)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Menu {
+                    CardMenu(card: card, removeAction: removeAction)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 44, height: 34)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        #else
         VStack(alignment: .leading, spacing: 10) {
             Cover(url: card.cover, width: 560)
+                .overlay(alignment: .topTrailing) {
+                    if let badge = card.badge, !badge.isEmpty {
+                        Text(badge)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.pink, in: RoundedRectangle(cornerRadius: 4))
+                            .padding(6)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration) }
                 .overlay(alignment: .bottom) { ProgressLine(card: card) }
                 .overlay(alignment: .bottomTrailing) {
@@ -337,6 +416,7 @@ struct ShelfCard: View {
         .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
         .cardHover($hover)
+        #endif
     }
 
     /// Search matches in pink, like the website.
@@ -370,6 +450,9 @@ struct ShelfCard: View {
 /// 2×3 "继续观看" tile.
 struct QuickTile: View {
     let card: VideoCard
+    #if os(iOS)
+    var heroAnchor: HeroAnchorRef? = nil
+    #endif
     @State private var hover = false
     var body: some View {
         HStack(spacing: 12) {
@@ -377,6 +460,10 @@ struct QuickTile: View {
                 .overlay(RemoteImage(url: thumbnail(card.cover, width: 240)))
                 .overlay(alignment: .bottom) { ProgressLine(card: card) }
                 .clipped()
+                #if os(iOS)
+                .background { if let heroAnchor { HeroAnchorView(ref: heroAnchor) } }
+                .modifier(HeroSourceMaskModifier(bvid: card.bvid))
+                #endif
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
                 Text(remaining).font(.system(size: 12)).foregroundStyle(Theme.text2)
@@ -388,7 +475,7 @@ struct QuickTile: View {
         }
         .frame(height: 64)
         .background(Theme.text.opacity(hover ? 0.12 : 0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: Platform.isIOS ? 10 : 6, style: .continuous))
         .contentShape(Rectangle())
         .cardHover($hover)
     }
@@ -453,7 +540,7 @@ struct CardMenu: View {
 
         Divider()
         Button(L("复制链接")) { AppModel.shared.copyLink(card) }
-        Button(L("在浏览器中打开")) { NSWorkspace.shared.open(card.url) }
+        Button(L("在浏览器中打开")) { Platform.openURL(card.url) }
     }
 }
 
@@ -546,22 +633,33 @@ struct FlowLayout: Layout {
 struct ThinSlider: View {
     @Binding var value: Double
     @State private var hover = false
+    @State private var dragging = false
     var body: some View {
+        let active = hover || dragging || Platform.isIOS
         GeometryReader { g in
+            let trackW = max(g.size.width, 1)
+            let knob: CGFloat = Platform.isIOS ? 14 : 12
+            let clamped = min(max(value, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.line)
-                Capsule().fill(hover ? Theme.pink : Theme.text).frame(width: g.size.width * value)
-                Circle().fill(Theme.text).frame(width: 12, height: 12).offset(x: g.size.width * value - 6).opacity(hover ? 1 : 0)
+                Capsule().fill(hover || dragging ? Theme.pink : Theme.text)
+                    .frame(width: min(max(trackW * clamped, 0), trackW))
+                Circle().fill(Theme.text).frame(width: knob, height: knob)
+                    .offset(x: min(max(trackW * clamped - knob / 2, 0), max(0, trackW - knob)))
+                    .opacity(active ? 1 : 0)
             }
             .frame(height: 4)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                value = min(max(v.location.x / max(g.size.width, 1), 0), 1)
-            })
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    dragging = true
+                    value = min(max(v.location.x / trackW, 0), 1)
+                }
+                .onEnded { _ in dragging = false })
             .onHover { hover = $0 }
         }
-        .frame(height: 14)
+        .frame(height: Platform.isIOS ? 32 : 14)
     }
 }
 
@@ -605,5 +703,5 @@ struct Dropdown<Value: Hashable>: View {
 
 /// The ".fill" variant of an SF Symbol when one exists (some, like dot.radiowaves, have none).
 func filledSymbol(_ name: String) -> String {
-    NSImage(systemSymbolName: name + ".fill", accessibilityDescription: nil) != nil ? name + ".fill" : name
+    Platform.filledSymbol(name)
 }

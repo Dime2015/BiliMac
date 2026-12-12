@@ -1,17 +1,59 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
-/// One motion vocabulary for the whole app: springs (velocity + settle) instead of linear fades.
+/// One motion vocabulary for the whole app: crisp ProMotion springs instead of sluggish linear fades or sloppy bounce.
 enum Motion {
     /// Page / section changes: quick start, soft landing.
-    static let page = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    static let page = Animation.spring(response: 0.34, dampingFraction: 0.88)
+    /// Continuous interactive transitions (fullscreen, miniplayer, feed flicks).
+    static let smooth = Animation.spring(response: 0.32, dampingFraction: 0.90)
     /// Selection indicators sliding between items.
-    static let slide = Animation.spring(response: 0.3, dampingFraction: 0.78)
-    /// Hover lift and pops: a little overshoot.
-    static let pop = Animation.spring(response: 0.26, dampingFraction: 0.62)
+    static let slide = Animation.spring(response: 0.28, dampingFraction: 0.84)
+    /// Popovers and anchored floating menus: zero sloppy wobble.
+    static let popover = Animation.spring(response: 0.24, dampingFraction: 0.86)
+    /// Fast snaps and HUD feedback.
+    static let snappy = Animation.spring(response: 0.22, dampingFraction: 0.88)
+    /// Hover lift and pops: subtle crisp settle.
+    static let pop = Animation.spring(response: 0.26, dampingFraction: 0.78)
     /// Press feedback: must feel instant.
-    static let press = Animation.spring(response: 0.16, dampingFraction: 0.72)
+    static let press = Animation.spring(response: 0.16, dampingFraction: 0.80)
     /// Leaving content gets out of the way fast.
-    static let exit = Animation.easeOut(duration: 0.12)
+    static let exit = Animation.easeOut(duration: 0.13)
+}
+
+/// Tactile feedback helper (iOS haptics; no-op on macOS).
+@MainActor
+enum Haptics {
+    enum ImpactStyle {
+        case light, soft, medium, rigid
+    }
+
+    static func selection() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
+
+    static func impact(_ style: ImpactStyle) {
+        #if os(iOS)
+        let uiStyle: UIImpactFeedbackGenerator.FeedbackStyle
+        switch style {
+        case .light: uiStyle = .light
+        case .soft: uiStyle = .soft
+        case .medium: uiStyle = .medium
+        case .rigid: uiStyle = .rigid
+        }
+        UIImpactFeedbackGenerator(style: uiStyle).impactOccurred()
+        #endif
+    }
+
+    static func success() {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+    }
 }
 
 /// Shrinks on mouse-down so every click answers immediately, then springs back.
@@ -30,22 +72,26 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressableCard: PressableStyle { PressableStyle(scale: 0.975) }
 }
 
-/// First-screen cards rise in with a short stagger, once per list.
+/// First-screen cards rise in with a short stagger, once per list (skipped during fast scroll or Reduce Motion).
 struct Entrance: ViewModifier {
     let index: Int
     let id: String
     let list: PagedList?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
     func body(content: Content) -> some View {
-        let animate = index < 16 && !(list?.revealed.contains(id) ?? false)
+        let animate = index < 10 && !reduceMotion && !ScrollActivity.active && !(list?.revealed.contains(id) ?? false)
         content
             .opacity(animate && !shown ? 0 : 1)
             .offset(y: animate && !shown ? 14 : 0)
             .onAppear {
-                guard animate else { return }
-                withAnimation(Motion.page.delay(Double(index % 16) * 0.022)) { shown = true }
                 list?.revealed.insert(id)
+                if animate {
+                    withAnimation(Motion.page.delay(Double(index % 10) * 0.018)) { shown = true }
+                } else {
+                    shown = true
+                }
             }
     }
 }
@@ -68,6 +114,7 @@ struct SlidingChips<Value: Hashable>: View {
             ForEach(options, id: \.0) { v, t in
                 let on = v == selection
                 Button {
+                    Haptics.selection()
                     withAnimation(Motion.slide) { selection = v }
                 } label: {
                     Text(t)
@@ -196,6 +243,7 @@ struct AdaptiveRow<Content: View>: View {
                     }
                     .opacity(fits ? 1 : 0)   // a variant found too wide is hidden for the moment it takes to step down
             }
+            .clipped()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                 available = w
                 settle()

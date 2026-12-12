@@ -18,9 +18,16 @@ struct VideoCard: Identifiable, Hashable {
     /// Search: the words bilibili marked as matching the query (drawn in pink in the title).
     var highlights: [String] = []
     var viewedAt: Date? = nil
+    /// A 番剧 / 国创 … episode: played through the PGC play URL, with the season's 选集.
+    var episode: EpisodeRef? = nil
+    /// e.g. 充电专属 / 付费 on dynamic items.
+    var badge: String? = nil
     var id: String { bvid }
 
-    var url: URL { URL(string: "https://www.bilibili.com/video/\(bvid)")! }
+    var url: URL {
+        if let e = episode { return URL(string: "https://www.bilibili.com/bangumi/play/ep\(e.id)")! }
+        return URL(string: "https://www.bilibili.com/video/\(bvid)")!
+    }
 
     /// Parses the common archive shape used by popular / ranking / rcmd / related / watch-later.
     static func archive(_ j: JSON) -> VideoCard? {
@@ -74,6 +81,8 @@ struct VideoDetail {
     let related: [VideoCard]
     let tags: [String]
     let partition: String
+    /// The ep_id when this archive is a 番剧 / 国创 … episode (its page redirects to bangumi/play/ep…).
+    var episodeID: Int? = nil
 
     static func parse(_ d: JSON) -> VideoDetail? {
         guard let v = d.obj("View"), let aid = v.int("aid"), let bvid = v.str("bvid") else { return nil }
@@ -99,7 +108,10 @@ struct VideoDetail {
             pages: pages,
             related: d.arr("Related").compactMap(VideoCard.archive),
             tags: d.arr("Tags").compactMap { $0.str("tag_name") },
-            partition: v.str("tname_v2") ?? v.str("tname") ?? "")
+            partition: v.str("tname_v2") ?? v.str("tname") ?? "",
+            episodeID: v.str("redirect_url").flatMap { u in
+                u.range(of: #"/bangumi/play/ep(\d+)"#, options: .regularExpression).flatMap { Int(u[$0].dropFirst(16)) }
+            })
     }
 }
 

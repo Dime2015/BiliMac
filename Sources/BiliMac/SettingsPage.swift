@@ -3,8 +3,15 @@ import VideoToolbox
 
 /// Settings speak through controls and small previews; anything longer than a few words lives in a tooltip.
 private enum SettingsSection: String, CaseIterable, Identifiable {
-    case general = "通用", route = "线路", quality = "画质", sound = "声音", play = "播放", info = "界面", danmaku = "弹幕", account = "账号", keys = "快捷键"
+    case general = "通用", route = "线路", quality = "画质", sound = "声音", play = "播放", display = "外接显示器与后台", info = "界面", danmaku = "弹幕", account = "账号", keys = "快捷键"
     var id: String { rawValue }
+    static var visibleCases: [SettingsSection] {
+        #if os(iOS)
+        [.general, .route, .quality, .sound, .play, .display, .info, .danmaku, .account]
+        #else
+        [.general, .route, .quality, .sound, .play, .info, .danmaku, .account, .keys]
+        #endif
+    }
     var icon: String {
         switch self {
         case .general: return "gearshape"
@@ -12,6 +19,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .quality: return "sparkles.tv"
         case .sound: return "speaker.wave.2"
         case .play: return "play.circle"
+        case .display: return "tv.and.mediabox"
         case .info: return "rectangle.inset.filled"
         case .danmaku: return "text.bubble"
         case .account: return "person.crop.circle"
@@ -25,22 +33,61 @@ struct SettingsPage: View {
     @State private var selected: SettingsSection = .general
 
     var body: some View {
-        ScrollViewReader { proxy in
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Button { app.canBack ? app.goBack() : app.go(.home) } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
-                            Text(L("返回")).font(.system(size: 13))
+        GeometryReader { g in
+            let wide = g.size.width >= 820
+            ScrollViewReader { proxy in
+                Group {
+                    if wide {
+                        HStack(spacing: Platform.isIOS ? 0 : 8) {
+                            sidebar(proxy: proxy)
+                                .frame(width: Platform.isIOS ? 210 : 240)
+                                .frame(maxHeight: .infinity, alignment: .top)
+                                .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
+                            #if os(iOS)
+                            Rectangle().fill(Theme.line.opacity(0.22)).frame(width: 1)
+                            #endif
+                            contentScroll(proxy: proxy, padH: Platform.isIOS ? 24 : 40)
                         }
-                        .foregroundStyle(Theme.text2)
+                    } else {
+                        VStack(spacing: Platform.isIOS ? 0 : 8) {
+                            compactHeader(proxy: proxy)
+                                .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
+                            #if os(iOS)
+                            Rectangle().fill(Theme.line.opacity(0.22)).frame(height: 1)
+                            #endif
+                            contentScroll(proxy: proxy, padH: 16)
+                        }
                     }
-                    .buttonStyle(.pressable)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 34)
-                    .padding(.bottom, 18)
-                    Text(L("设置")).font(.system(size: 24, weight: .black)).padding(.horizontal, 12).padding(.bottom, 12)
-                    ForEach(SettingsSection.allCases) { s in
+                }
+                .onAppear {
+                    // Opened from a toast (e.g. the phone-feed fallback): go straight to that section.
+                    guard let f = app.settingsFocus, let s = SettingsSection(rawValue: f) else { return }
+                    app.settingsFocus = nil
+                    selected = s
+                    DispatchQueue.main.async { proxy.scrollTo(s, anchor: .top) }
+                }
+            }
+        }
+    }
+
+    private func sidebar(proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { app.canBack ? app.goBack() : app.go(.home) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
+                    Text(L("返回")).font(.system(size: 13))
+                }
+                .foregroundStyle(Theme.text2)
+                .touchHitTarget(40)
+            }
+            .buttonStyle(.pressable)
+            .padding(.horizontal, 12)
+            .padding(.top, Platform.isIOS ? 18 : 34)
+            .padding(.bottom, 18)
+            Text(L("设置")).font(.system(size: 24, weight: .black)).padding(.horizontal, 12).padding(.bottom, 12)
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(SettingsSection.visibleCases) { s in
                         Button {
                             selected = s
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(s, anchor: .top) }
@@ -57,41 +104,81 @@ struct SettingsPage: View {
                         }
                         .buttonStyle(.pressable)
                     }
-                    Spacer()
                 }
-                .padding(.horizontal, 12)
-                .frame(width: 240)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .onAppear {
-                    // Opened from a toast (e.g. the phone-feed fallback): go straight to that section.
-                    guard let f = app.settingsFocus, let s = SettingsSection(rawValue: f) else { return }
-                    app.settingsFocus = nil
-                    selected = s
-                    DispatchQueue.main.async { proxy.scrollTo(s, anchor: .top) }
-                }
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+    }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 34) {
-                        GeneralSection().id(SettingsSection.general)
-                        RouteSection().id(SettingsSection.route)
-                        QualitySection().id(SettingsSection.quality)
-                        SoundSection().id(SettingsSection.sound)
-                        PlaybackSection().id(SettingsSection.play)
-                        InfoSection().id(SettingsSection.info)
-                        DanmakuSection().id(SettingsSection.danmaku)
-                        AccountSection().id(SettingsSection.account)
-                        KeysSection().id(SettingsSection.keys)
-                        VersionFooter()
+    private func compactHeader(proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Button { app.canBack ? app.goBack() : app.go(.home) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold))
+                        Text(L("返回")).font(.system(size: 13.5, weight: .medium))
                     }
-                    .frame(maxWidth: 820, alignment: .leading)
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 32)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(Theme.text2)
+                    .touchHitTarget(44)
                 }
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .buttonStyle(.pressable)
+                Text(L("设置")).font(.system(size: 22, weight: .black))
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(SettingsSection.visibleCases) { s in
+                        Button {
+                            selected = s
+                            withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(s, anchor: .top) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: s.icon).font(.system(size: 12, weight: .semibold))
+                                Text(L(s.rawValue)).font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundStyle(selected == s ? Theme.text : Theme.text2)
+                            .padding(.horizontal, 12).frame(height: 34)
+                            .background(selected == s ? Theme.raised : Theme.text.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
         }
+    }
+
+    private func contentScroll(proxy: ScrollViewProxy, padH: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 34) {
+                GeneralSection().id(SettingsSection.general)
+                RouteSection().id(SettingsSection.route)
+                QualitySection().id(SettingsSection.quality)
+                SoundSection().id(SettingsSection.sound)
+                PlaybackSection().id(SettingsSection.play)
+                #if os(iOS)
+                ExternalDisplaySection().id(SettingsSection.display)
+                #endif
+                InfoSection().id(SettingsSection.info)
+                DanmakuSection().id(SettingsSection.danmaku)
+                AccountSection().id(SettingsSection.account)
+                #if os(macOS)
+                KeysSection().id(SettingsSection.keys)
+                #endif
+                VersionFooter()
+            }
+            .frame(maxWidth: 820, alignment: .leading)
+            .padding(.horizontal, padH)
+            .padding(.vertical, Platform.isIOS ? 20 : 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
     }
 }
 
@@ -156,14 +243,32 @@ private struct Row<Info: View, Trailing: View>: View {
     @ViewBuilder var info: () -> Info
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
-        HStack(spacing: 12) {
-            RowIcon(name: icon)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 14))
-                info()
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                RowIcon(name: icon)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 14)).fixedSize(horizontal: true, vertical: false)
+                    info()
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) { trailing() }.fixedSize()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing().fixedSize()
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    RowIcon(name: icon)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.system(size: 14))
+                        info()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { trailing() }
+                }
+                .padding(.leading, 40)
+            }
         }
         .padding(.vertical, 11)
         .contentShape(Rectangle())
@@ -260,11 +365,18 @@ private struct GeneralSection: View {
                 }
                 Dropdown(options: AppLanguage.choices, selection: $language)
             }
+            #if os(macOS)
             Row(icon: "folder", title: L("下载位置"),
                 info: { Detail(text: (s.downloadFolder.path as NSString).abbreviatingWithTildeInPath) }) {
-                PillButton(title: L("在访达中显示"), icon: "arrow.up.forward.app") { NSWorkspace.shared.open(s.downloadFolder) }
+                PillButton(title: L("在访达中显示"), icon: "arrow.up.forward.app") { Platform.openURL(s.downloadFolder) }
                 PillButton(title: L("更改…")) { _ = AppSettings.chooseDownloadFolder() }
             }
+            #else
+            Row(icon: "folder", title: L("下载位置"),
+                info: { Detail(text: L("文件 App · BiliMac / Downloads")) }) {
+                EmptyView()
+            }
+            #endif
         }
         .animation(Motion.pop, value: language)
         .onChange(of: language) { _, v in AppLanguage.set(v) }
@@ -409,6 +521,214 @@ private struct PlaybackSection: View {
     }
 }
 
+#if os(iOS)
+private struct ExternalDisplaySection: View {
+    @ObservedObject private var s = AppSettings.shared
+    @ObservedObject private var ext = ExternalDisplayManager.shared
+    @ObservedObject private var audio = AudioSessionManager.shared
+    var body: some View {
+        SettingsGroup(section: .display) {
+            ToggleRow(icon: "tv.and.mediabox", title: L("外接显示器独立视频流"),
+                      help: L("镜像显示器下自动输出全屏原生视频流，锁屏或合盖可继续播放；台前调度扩展桌面可在播放器底栏点外接窗口图标独立播放"),
+                      isOn: $s.externalDisplayNativeStream) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Detail(text: L("镜像模式下合盖可播；扩展桌面点播放器外接图标"))
+                    let avail = ext.hasDedicatedExternalCapability ? L("是") : L("否")
+                    let conn = ext.isDedicatedExternalActive ? L("已连接") : L("未连接")
+                    let res = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
+                    Detail(text: Lf("外接状态：配件可用(%@) · 副屏直出(%@) · 分辨率(%@) · 屏幕数(%@)",
+                                    avail, conn, res, "\(ext.screenCount)"))
+                    let outName = audio.currentOutputName.isEmpty ? "-" : audio.currentOutputName
+                    Detail(text: Lf("当前音频：%@", outName))
+                }
+            }
+            ToggleRow(icon: "speaker.wave.2.circle", title: L("后台音频播放"),
+                      help: L("切到后台或锁屏后继续播放音频"),
+                      isOn: $s.backgroundAudio)
+            ToggleRow(icon: "pip.enter", title: L("切后台自动画中画"),
+                      help: L("返回桌面时自动进入画中画"),
+                      isOn: $s.autoPiP)
+            displayAudioRoutingBlock
+        }
+        .onChange(of: s.externalDisplayNativeStream) { _, _ in ExternalDisplayManager.shared.applySettingToAllPlayers() }
+        .onChange(of: s.autoPiP) { _, _ in PiPManager.shared.updateAutoPiP() }
+    }
+
+    private var displayAudioRoutingBlock: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    RowIcon(name: "airplayaudio")
+                    audioRoutingHeaderInfo
+                    Spacer(minLength: 8)
+                    AirPlayRouteButton(tint: Theme.text).frame(width: 36, height: 36)
+                    PillButton(
+                        title: ext.isAnyExternalDisplayConnected ? L("为当前显示器添加规则") : L("添加显示器规则"),
+                        icon: "plus",
+                        filled: true
+                    ) { addCurrentDisplayProfile() }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        RowIcon(name: "airplayaudio")
+                        audioRoutingHeaderInfo
+                        Spacer(minLength: 4)
+                        AirPlayRouteButton(tint: Theme.text).frame(width: 36, height: 36)
+                    }
+                    PillButton(
+                        title: ext.isAnyExternalDisplayConnected ? L("为当前显示器添加规则") : L("添加显示器规则"),
+                        icon: "plus",
+                        filled: true
+                    ) { addCurrentDisplayProfile() }
+                    .padding(.leading, 40)
+                }
+            }
+
+            if !s.displayAudioProfiles.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach($s.displayAudioProfiles) { $profile in
+                        DisplayAudioProfileCard(
+                            profile: $profile,
+                            isMatched: ext.matchingAudioProfile()?.id == profile.id,
+                            onTest: { ext.runAirPlayShortcut(named: profile.shortcutName) },
+                            onDelete: {
+                                let targetID = profile.id
+                                s.displayAudioProfiles.removeAll { $0.id == targetID }
+                            }
+                        )
+                    }
+                }
+                .padding(.leading, 40)
+            }
+
+            Text(L("iPadOS 不允许第三方 App 直接指定某台 HomePod，需配合系统「快捷指令」实现自动切换：在「快捷指令」App 新建 1 步指令，添加「更改播放目标」→ 选择你的 HomePod，并将指令名称填在上方，连上对应显示器后将自动切换并切回 BiliMac。"))
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.meta)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 40)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private var audioRoutingHeaderInfo: some View {
+        let curOut = audio.currentOutputName.isEmpty ? "-" : audio.currentOutputName
+        let dispParts = [
+            ext.externalScreenResolution,
+            audio.lastExternalHardwarePortName,
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(L("按显示器自动连接 AirPlay 音频"))
+                .font(.system(size: 14))
+            Detail(text: dispParts.isEmpty
+                ? Lf("当前音频：%@", curOut)
+                : Lf("当前外接：%@ · 音频：%@", dispParts, curOut))
+        }
+    }
+
+    private func addCurrentDisplayProfile() {
+        let hw = audio.lastExternalHardwarePortName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let res = ext.externalScreenResolution.trimmingCharacters(in: .whitespacesAndNewlines)
+        let defName: String
+        if !hw.isEmpty {
+            defName = hw
+        } else if res == "5120×2880" {
+            defName = "Studio Display"
+        } else {
+            defName = L("外接显示器")
+        }
+        let target = (audio.isAirPlayAudioActive && !audio.currentOutputName.isEmpty) ? audio.currentOutputName : "HomePod"
+        s.displayAudioProfiles.append(
+            DisplayAudioProfile(
+                displayName: defName,
+                resolution: res,
+                hardwarePortKeyword: hw,
+                targetSpeakerName: target,
+                shortcutName: "",
+                autoRunOnConnect: true
+            )
+        )
+    }
+}
+
+private struct DisplayAudioProfileCard: View {
+    @Binding var profile: DisplayAudioProfile
+    let isMatched: Bool
+    let onTest: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        let hasShortcut = !profile.shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "display")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isMatched ? Theme.pink : Theme.text2)
+                TextField(L("显示器名称（如 Studio Display）"), text: $profile.displayName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 9)
+                    .frame(height: 30)
+                    .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text(L("自动连接"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text2)
+                    .fixedSize()
+                Toggle("", isOn: $profile.autoRunOnConnect)
+                    .toggleStyle(PinkToggleStyle())
+                    .labelsHidden()
+                    .fixedSize()
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.pressable)
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
+                field(title: L("匹配分辨率"), placeholder: "5120×2880", text: $profile.resolution, mono: true)
+                field(title: L("硬件音频特征"), placeholder: L("可选，如 Studio Display"), text: $profile.hardwarePortKeyword, mono: false)
+                field(title: L("目标音箱名"), placeholder: "HomePod", text: $profile.targetSpeakerName, mono: false)
+                field(title: L("快捷指令名"), placeholder: L("如：连客厅HomePod"), text: $profile.shortcutName, mono: false)
+            }
+
+            HStack(spacing: 8) {
+                if isMatched {
+                    Tag(icon: "checkmark.circle.fill", text: L("当前已匹配"), tint: Color(hex: 0x4CC38A))
+                }
+                Spacer()
+                PillButton(title: L("测试运行"), icon: "play.fill", action: onTest)
+                    .disabled(!hasShortcut)
+                    .opacity(hasShortcut ? 1 : 0.45)
+            }
+        }
+        .padding(12)
+        .background(Theme.chip, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isMatched ? Theme.pink.opacity(0.45) : Theme.text.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func field(title: String, placeholder: String, text: Binding<String>, mono: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.text2)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5, design: mono ? .monospaced : .default))
+                .autocorrectionDisabled()
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+    }
+}
+#endif
+
 private struct InfoSection: View {
     @ObservedObject private var s = AppSettings.shared
     var body: some View {
@@ -424,13 +744,15 @@ private struct InfoSection: View {
             Row(icon: "chart.xyaxis.line", title: L("进度条热度"), help: L("按弹幕密度画出视频里最热闹的片段")) {
                 SlidingChips(options: HeatMode.allCases.map { ($0, $0.label) }, selection: $s.heatMode)
             }
+            #if os(macOS)
             Row(icon: "cursorarrow.click.2", title: L("双击画面"), help: L("应用内全屏（T）铺满窗口；屏幕全屏（F）进入系统全屏。Esc 逐级退出")) {
                 SlidingChips(options: [(false, L("应用内全屏")), (true, L("屏幕全屏"))], selection: $s.doubleClickScreenFull)
             }
             Row(icon: "sidebar.left", title: L("精选和视频页的侧栏"), help: L("鼠标移到窗口左边缘即可呼出")) {
                 SlidingChips(options: [(false, L("固定")), (true, L("自动隐藏"))], selection: $s.railAutoHide)
             }
-            ToggleRow(icon: "gauge.with.dots.needle.67percent", title: L("统计信息浮层（I）"), isOn: $s.showStats)
+            #endif
+            ToggleRow(icon: "gauge.with.dots.needle.67percent", title: Platform.isIOS ? L("统计信息浮层") : L("统计信息浮层（I）"), isOn: $s.showStats)
             ToggleRow(icon: "text.below.photo", title: L("精选：显示标题与 UP 主"), isOn: $s.showFeaturedInfo)
         }
     }
@@ -439,17 +761,19 @@ private struct InfoSection: View {
 /// What the info strip above the picture looks like.
 private struct InfoStripSample: View {
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach([(L("画质"), L("1080P 60帧"), true), ("HEVC", "2.84 Mbps", false), ("08c", "↓ 31.6 Mbps", true), (L("缓冲"), L("28 秒"), false)], id: \.0) { l, v, a in
-                HStack(spacing: 5) {
-                    Text(l).foregroundStyle(.white.opacity(0.55))
-                    Text(v).foregroundStyle(a ? Theme.pink : .white)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach([(L("画质"), L("1080P 60帧"), true), ("HEVC", "2.84 Mbps", false), ("08c", "↓ 31.6 Mbps", true), (L("缓冲"), L("28 秒"), false)], id: \.0) { l, v, a in
+                    HStack(spacing: 5) {
+                        Text(l).foregroundStyle(.white.opacity(0.55))
+                        Text(v).foregroundStyle(a ? Theme.pink : .white)
+                    }
+                    .padding(.horizontal, 7).frame(height: 20)
+                    .background(.black, in: Capsule())
                 }
-                .padding(.horizontal, 7).frame(height: 20)
-                .background(.black, in: Capsule())
             }
+            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
         }
-        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
     }
 }
 
@@ -524,11 +848,12 @@ private struct DanmakuSection: View {
             // Preview beside the controls when there is room, above them when the window is narrow.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 20) {
-                    controls.frame(minWidth: 440)
+                    controls.frame(minWidth: Platform.isIOS ? 360 : 440)
                     DanmakuPreview().frame(width: 240, height: 135)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    DanmakuPreview().frame(width: 240, height: 135).padding(.top, 14).padding(.leading, 40)
+                    DanmakuPreview().frame(maxWidth: 240).frame(height: 135).padding(.top, 14)
+                        .padding(.leading, Platform.isIOS ? 0 : 40)
                     controls
                 }
             }
@@ -544,12 +869,13 @@ private struct DanmakuSection: View {
 
 private extension DanmakuSection {
     var controls: some View {
-        VStack(spacing: 0) {
-            ToggleRow(icon: "text.bubble", title: L("显示弹幕（D）"), isOn: $s.danmakuOn)
+        let sw: CGFloat = Platform.isIOS ? 110 : 140
+        return VStack(spacing: 0) {
+            ToggleRow(icon: "text.bubble", title: Platform.isIOS ? L("显示弹幕") : L("显示弹幕（D）"), isOn: $s.danmakuOn)
             Group {
-                SliderRow(icon: "circle.lefthalf.filled", title: L("不透明度"), value: $s.danmakuOpacity, range: 0.2...1, width: 140) { "\(Int($0 * 100))%" }
-                SliderRow(icon: "plus.magnifyingglass", title: L("字号"), value: $s.danmakuScale, range: 0.6...1.6, width: 140) { "\(Int($0 * 100))%" }
-                SliderRow(icon: "hare", title: L("速度"), value: $s.danmakuSpeed, range: 0.5...2, width: 140) { String(format: "%.1fx", $0) }
+                SliderRow(icon: "circle.lefthalf.filled", title: L("不透明度"), value: $s.danmakuOpacity, range: 0.2...1, width: sw) { "\(Int($0 * 100))%" }
+                SliderRow(icon: "plus.magnifyingglass", title: L("字号"), value: $s.danmakuScale, range: 0.6...1.6, width: sw) { "\(Int($0 * 100))%" }
+                SliderRow(icon: "hare", title: L("速度"), value: $s.danmakuSpeed, range: 0.5...2, width: sw) { String(format: "%.1fx", $0) }
                 Row(icon: "rectangle.tophalf.inset.filled", title: L("显示区域")) {
                     SlidingChips(options: [(0.25, "1/4"), (0.5, L("半屏")), (0.75, "3/4"), (1.0, L("全屏"))], selection: $s.danmakuArea)
                 }
@@ -561,8 +887,9 @@ private extension DanmakuSection {
 }
 
 /// Sample danmaku drawn with the current opacity, size, speed and area, so each slider shows what it does.
-private struct DanmakuPreview: View {
+struct DanmakuPreview: View {
     @ObservedObject private var s = AppSettings.shared
+    @State private var visible = false
     private static let samples: [(String, UInt32)] = [
         ("前方高能", 0xFFFFFF), ("哈哈哈哈哈", 0xFFFFFF), ("awsl", 0xFB7299), ("名场面", 0xFFE14D),
         ("2333", 0xFFFFFF), ("泪目", 0x6CD3FF), ("来了来了", 0xFFFFFF), ("好耶", 0xFFFFFF),
@@ -572,7 +899,7 @@ private struct DanmakuPreview: View {
         ZStack {
             LinearGradient(colors: [Color(hex: 0x3B2D63), Color(hex: 0x8A3D66)], startPoint: .topLeading, endPoint: .bottomTrailing)
             if s.danmakuOn {
-                TimelineView(.animation) { tl in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !visible)) { tl in
                     Canvas { ctx, size in draw(&ctx, size, t: tl.date.timeIntervalSinceReferenceDate) }
                 }
             } else {
@@ -581,6 +908,8 @@ private struct DanmakuPreview: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.text.opacity(0.1)))
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
     }
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, t: Double) {
@@ -629,7 +958,7 @@ private struct AccountSection: View {
                     Image(systemName: "person.crop.circle.badge.questionmark").font(.system(size: 34)).foregroundStyle(Theme.text3)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L("未登录")).font(.system(size: 16, weight: .bold))
-                        HStack(spacing: 5) {
+                        FlowLayout(spacing: 5) {
                             Tag(icon: "lock.fill", text: L("个性推荐"), tint: Theme.text3)
                             Tag(icon: "lock.fill", text: "1080P+", tint: Theme.text3)
                             Tag(icon: "lock.fill", text: L("历史与收藏"), tint: Theme.text3)

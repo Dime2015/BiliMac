@@ -209,8 +209,8 @@ final class SeasonList: ObservableObject {
         do {
             let r = try await fetch(page)
             guard gen == generation else { return }
-            let seen = Set(items.map(\.id))
-            items += r.items.filter { !seen.contains($0.id) }
+            var seen = Set(items.map(\.id))
+            items += r.items.filter { seen.insert($0.id).inserted }
             page += 1
             exhausted = !r.more || r.items.isEmpty
             error = nil
@@ -250,13 +250,16 @@ struct RegionTags: View {
     @State private var showMore = false
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 9), spacing: 8) {
+        let cols = Platform.isIOS
+            ? [GridItem(.adaptive(minimum: 78), spacing: 8)]
+            : Array(repeating: GridItem(.flexible(), spacing: 8), count: 9)
+        LazyVGrid(columns: cols, spacing: 8) {
             ForEach(Region.main) { r in
                 RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
             }
             RegionPill(title: L("更多"), chevron: true, active: showMore) { showMore.toggle() }
                 .popover(isPresented: $showMore, arrowEdge: .bottom) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 4), spacing: 8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: Platform.isIOS ? 3 : 4), spacing: 8) {
                         ForEach(Region.more) { r in
                             RegionPill(title: r.name) {
                                 showMore = false
@@ -323,11 +326,11 @@ private struct RegionHeader<Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L("分区")).font(.system(size: 13, weight: .bold))
-            Text(region.name).font(.system(size: 48, weight: .black)).lineLimit(1)
+            Text(region.name).font(.system(size: Platform.isIOS ? 32 : 48, weight: .black)).lineLimit(1)
             HStack(spacing: 10) {
                 accessory()
                 Spacer()
-                Button { NSWorkspace.shared.open(region.webURL) } label: {
+                Button { Platform.openURL(region.webURL) } label: {
                     Label(L("在浏览器中打开"), systemImage: "arrow.up.right.square").font(.system(size: 12.5, weight: .medium))
                 }
                 .buttonStyle(.pressable)
@@ -343,6 +346,17 @@ private struct VideoRegionPage: View {
     private var app: AppModel { AppModel.shared }
     let region: Region
     @State private var mode: RegionMode = .recommend
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     private var modes: [RegionMode] {
         if case .ugc(_, let ranked) = region.kind, !ranked { return [.recommend] }
@@ -364,9 +378,9 @@ private struct VideoRegionPage: View {
                         .keyboardShortcut("r", modifiers: .command)
                         .help(L("刷新 ⌘R"))
                     }
-                    ShelfGrid(list: list, ranked: mode == .ranking).padding(.horizontal, -10)
+                    ShelfGrid(list: list, ranked: mode == .ranking).padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
             .id(mode)
@@ -379,6 +393,17 @@ private struct VideoRegionPage: View {
 private struct SeasonPage: View {
     let region: Region
     @State private var order: SeasonOrder = .ranking
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     private var type: Int { if case .pgc(let t) = region.kind { return t } else { return 1 } }
 
@@ -390,18 +415,9 @@ private struct SeasonPage: View {
                     RegionHeader(region: region) {
                         SlidingChips(options: SeasonOrder.allCases.map { ($0, $0.title) }, selection: $order, style: .white)
                     }
-                    HStack(spacing: 5) {
-                        Image(systemName: "safari")
-                        Text(L("在浏览器中观看"))
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
-                    .padding(.horizontal, 9).frame(height: 24)
-                    .background(Theme.text.opacity(0.07), in: Capsule())
-                    .help(L("番剧、电影和电视剧等是 B 站的版权内容，只能在官方播放器里观看，BiliMac 无法播放。点击会在浏览器中打开。"))
                     SeasonGrid(list: list, ranked: order == .ranking, region: region)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
             .id(order)
@@ -410,6 +426,7 @@ private struct SeasonPage: View {
 }
 
 private struct SeasonGrid: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var list: SeasonList
     let ranked: Bool
     let region: Region
@@ -418,14 +435,12 @@ private struct SeasonGrid: View {
         VStack(spacing: 0) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 16, alignment: .top)], alignment: .leading, spacing: 20) {
                 ForEach(Array(list.items.enumerated()), id: \.element.id) { i, s in
-                    Button { NSWorkspace.shared.open(s.url) } label: { PosterCard(season: s, rank: ranked ? i + 1 : nil) }
+                    Button { app.openSeason(s.id) } label: { PosterCard(season: s, rank: ranked ? i + 1 : nil) }
                         .buttonStyle(.pressableCard)
-                        .help(L("在浏览器中打开"))
                         .contextMenu {
-                            Button(L("在浏览器中打开")) { NSWorkspace.shared.open(s.url) }
+                            Button(L("在浏览器中打开")) { Platform.openURL(s.url) }
                             Button(L("复制链接")) {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(s.url.absoluteString, forType: .string)
+                                Platform.copyString(s.url.absoluteString)
                             }
                         }
                         .onAppear { if i >= list.items.count - 8 { Task { await list.loadMore() } } }
@@ -450,7 +465,7 @@ private struct SeasonGrid: View {
                                 .help(L("番剧和影视按地区授权，在中国大陆以外常常看不到。"))
                             HStack(spacing: 10) {
                                 PillButton(title: L("重试")) { Task { await list.reload() } }
-                                PillButton(title: L("在浏览器中打开"), filled: true) { NSWorkspace.shared.open(region.webURL) }
+                                PillButton(title: L("在浏览器中打开"), filled: true) { Platform.openURL(region.webURL) }
                             }
                         }
                         .padding(.top, 30)

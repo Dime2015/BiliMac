@@ -1,6 +1,9 @@
-import AppKit
 import Foundation
+import SwiftUI
 import VideoToolbox
+#if os(macOS)
+import AppKit
+#endif
 
 enum CodecPref: String, CaseIterable, Identifiable {
     case auto, hevc, avc, av1
@@ -65,12 +68,22 @@ enum AppAppearance: String, CaseIterable, Identifiable {
         case .dark: return L("深色")
         }
     }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
     @MainActor func apply() {
+        #if os(macOS)
         switch self {
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
+        #endif
     }
 }
 
@@ -114,6 +127,22 @@ enum HeatMode: String, CaseIterable, Identifiable {
         case .off: return L("不显示")
         }
     }
+}
+
+struct DisplayAudioProfile: Codable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    /// User-friendly display label, e.g. "Studio Display"
+    var displayName: String
+    /// External pixel resolution to match, e.g. "5120×2880" (empty = any resolution)
+    var resolution: String
+    /// Optional wired audio port keyword to distinguish same-resolution monitors, e.g. "Studio Display"
+    var hardwarePortKeyword: String = ""
+    /// Target AirPlay speaker name hint (used to detect if already connected), e.g. "HomePod"
+    var targetSpeakerName: String
+    /// Apple Shortcuts name that switches playback destination to this HomePod
+    var shortcutName: String
+    /// Automatically run the shortcut once when this display connects
+    var autoRunOnConnect: Bool = true
 }
 
 /// Global quality strategy: an ordered list; each video plays the first entry it actually has.
@@ -217,6 +246,31 @@ final class AppSettings: ObservableObject {
     @Published var doubleClickScreenFull: Bool { didSet { d.set(doubleClickScreenFull, forKey: "doubleClickScreenFull") } }
     /// Where downloads are saved (default: the Downloads folder).
     @Published var downloadFolder: URL { didSet { d.set(downloadFolder.path, forKey: "downloadFolder") } }
+    // iPadOS 外接显示器与后台
+    @Published var externalDisplayNativeStream: Bool {
+        didSet {
+            d.set(externalDisplayNativeStream, forKey: "externalDisplayNativeStream")
+            #if os(iOS)
+            Task { @MainActor in ExternalDisplayManager.shared.applySettingToAllPlayers() }
+            #endif
+        }
+    }
+    @Published var backgroundAudio: Bool { didSet { d.set(backgroundAudio, forKey: "backgroundAudio") } }
+    @Published var autoPiP: Bool {
+        didSet {
+            d.set(autoPiP, forKey: "autoPiP")
+            #if os(iOS)
+            Task { @MainActor in PiPManager.shared.updateAutoPiP() }
+            #endif
+        }
+    }
+    @Published var displayAudioProfiles: [DisplayAudioProfile] {
+        didSet {
+            if let encoded = try? JSONEncoder().encode(displayAudioProfiles) {
+                d.set(encoded, forKey: "displayAudioProfiles")
+            }
+        }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -227,8 +281,15 @@ final class AppSettings: ObservableObject {
         d.set(true, forKey: "migratedFromLocal")
         func b(_ k: String, _ def: Bool) -> Bool { d.object(forKey: k) == nil ? def : d.bool(forKey: k) }
         func n(_ k: String, _ def: Double) -> Double { d.object(forKey: k) == nil ? def : d.double(forKey: k) }
+        #if os(macOS)
         downloadFolder = d.string(forKey: "downloadFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        #else
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let defaultFolder = docs.appendingPathComponent("Downloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: defaultFolder, withIntermediateDirectories: true)
+        downloadFolder = defaultFolder
+        #endif
         cdnNode = CDNNode(rawValue: d.string(forKey: "cdnNode") ?? "") ?? .auto
         qualityPreset = QualityPreset(rawValue: d.string(forKey: "qualityPreset") ?? "") ?? .max
         preferHDR = b("preferHDR", false)
@@ -265,7 +326,11 @@ final class AppSettings: ObservableObject {
         showInteractive = b("showInteractive", true)
         showStats = b("showStats", false)
         showFeaturedInfo = b("showFeaturedInfo", true)
+        #if os(iOS)
+        chromeLayout = ChromeLayout(rawValue: d.string(forKey: "chromeLayout") ?? "") ?? .overlay
+        #else
         chromeLayout = ChromeLayout(rawValue: d.string(forKey: "chromeLayout") ?? "") ?? .outside
+        #endif
         infoOverlay = InfoOverlayMode(rawValue: d.string(forKey: "infoOverlay") ?? "") ?? .auto
         heatMode = HeatMode(rawValue: d.string(forKey: "heatMode") ?? "") ?? .hover
         audioLoudness = b("audioLoudness", false)
@@ -273,14 +338,24 @@ final class AppSettings: ObservableObject {
         audioVoice = b("audioVoice", false)
         superResolution = b("superResolution", false)
         appearance = AppAppearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .dark
-        railAutoHide = b("railAutoHide", true)
+        railAutoHide = b("railAutoHide", !Platform.isIOS)
         doubleClickScreenFull = b("doubleClickScreenFull", false)
+        externalDisplayNativeStream = b("externalDisplayNativeStream", true)
+        backgroundAudio = b("backgroundAudio", true)
+        autoPiP = b("autoPiP", true)
+        if let profileData = d.data(forKey: "displayAudioProfiles"),
+           let decoded = try? JSONDecoder().decode([DisplayAudioProfile].self, from: profileData) {
+            displayAudioProfiles = decoded
+        } else {
+            displayAudioProfiles = []
+        }
     }
 }
 
 extension AppSettings {
     /// Asks for a folder to save downloads in; nil if cancelled.
     @MainActor static func chooseDownloadFolder() -> URL? {
+        #if os(macOS)
         let p = NSOpenPanel()
         p.canChooseDirectories = true
         p.canChooseFiles = false
@@ -292,14 +367,21 @@ extension AppSettings {
         guard p.runModal() == .OK, let url = p.url else { return nil }
         shared.downloadFolder = url
         return url
+        #else
+        return nil
+        #endif
     }
 
     /// The download folder as people know it: "下载" rather than /Users/…/Downloads. Worked out from the path:
     /// asking the file system for the display name touches the folder, and for Downloads that alone made macOS ask
     /// the person for access.
     var downloadFolderName: String {
+        #if os(iOS)
+        return L("文件 · BiliMac")
+        #else
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         if downloadFolder.standardizedFileURL.path == downloads.standardizedFileURL.path { return L("下载") }
         return downloadFolder.lastPathComponent
+        #endif
     }
 }

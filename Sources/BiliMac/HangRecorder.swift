@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import os
 
@@ -87,3 +88,11 @@ enum HangRecorder {
         }
     }
 }
+#else
+import os
+
+enum HangRecorder {
+    static let context = OSAllocatedUnfairLock(initialState: "")
+    @MainActor static func start() {}
+}
+#endif

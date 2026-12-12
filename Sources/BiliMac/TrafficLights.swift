@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -102,3 +103,4 @@ struct WindowAccessor: NSViewRepresentable {
         }
     }
 }
+#endif

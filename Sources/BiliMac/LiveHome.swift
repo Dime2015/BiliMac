@@ -80,6 +80,17 @@ final class LiveHomeModel: ObservableObject {
 
 struct LiveHomePage: View {
     @ObservedObject private var model = LiveHomeModel.shared
+    #if os(iOS)
+    @Environment(\.iPadLayoutTier) private var tier
+    #endif
+
+    private var pagePadH: CGFloat {
+        #if os(iOS)
+        return tier == .landscape ? 24 : 16
+        #else
+        return 24
+        #endif
+    }
 
     var body: some View {
         MainPanel(tint: Theme.tint(hex: 0x4A2A3D, light: 0xF6DCE6)) {
@@ -111,7 +122,7 @@ struct LiveHomePage: View {
                     }
                     .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePadH)
                 .padding(.top, 4)
                 .padding(.bottom, 28)
             }

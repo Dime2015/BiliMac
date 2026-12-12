@@ -1,6 +1,12 @@
-import AppKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import ImageIO
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 let biliReferer = "https://www.bilibili.com/"
@@ -68,11 +74,17 @@ enum AppLanguage {
     }
 
     static func relaunch() {
+        #if os(macOS)
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { _, _ in
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
+        #elseif os(iOS)
+        if let u = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(u)
+        }
+        #endif
     }
 }
 
@@ -95,6 +107,11 @@ func onMainThread<T>(_ body: @MainActor () throws -> T) rethrows -> T {
 func log(_ s: String) {
     let t = String(format: "%.3f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000))
     FileHandle.standardError.write("[\(t)] \(s)\n".data(using: .utf8)!)
+}
+
+/// A task or request that was cancelled rather than one that failed.
+func isCancellation(_ error: Error) -> Bool {
+    error is CancellationError || (error as? URLError)?.code == .cancelled
 }
 
 struct APIError: Error, CustomStringConvertible, LocalizedError {
@@ -233,44 +250,152 @@ enum Theme {
 
 // MARK: - Image cache
 
+/// Wraps a periodic TimelineView so ticks run ONLY when `active` is true (zero wakeups when hidden or paused).
+struct ActiveTimeline<Content: View>: View {
+    let active: Bool
+    let interval: TimeInterval
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if active {
+            TimelineView(.periodic(from: .now, by: interval)) { _ in content() }
+        } else {
+            content()
+        }
+    }
+}
+
 final class ImageCache {
     static let shared = ImageCache()
-    private let cache = NSCache<NSURL, NSImage>()
+    private let cache = NSCache<NSURL, PlatformImage>()
+    private let blurredCache = NSCache<NSString, PlatformImage>()
+    private static let blurContext = CIContext(options: [.cacheIntermediates: false])
+    private let lock = NSLock()
+    private var inflight: [URL: Task<PlatformImage?, Never>] = [:]
+    #if os(iOS)
+    private var memoryToken: NSObjectProtocol?
+    #endif
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
+        c.urlCache = URLCache(memoryCapacity: Platform.isIOS ? 24 << 20 : 32 << 20,
+                              diskCapacity: Platform.isIOS ? 160 << 20 : 256 << 20)
         c.requestCachePolicy = .returnCacheDataElseLoad
         c.httpMaximumConnectionsPerHost = 6
         return URLSession(configuration: c)
     }()
 
-    init() { cache.totalCostLimit = 200 << 20 }
+    init() {
+        #if os(iOS)
+        cache.totalCostLimit = 80 << 20
+        blurredCache.totalCostLimit = 16 << 20
+        memoryToken = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.cache.removeAllObjects()
+            self?.blurredCache.removeAllObjects()
+        }
+        #else
+        cache.totalCostLimit = 200 << 20
+        blurredCache.totalCostLimit = 24 << 20
+        #endif
+    }
 
-    func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
+    func cached(_ url: URL) -> PlatformImage? { cache.object(forKey: url as NSURL) }
 
-    func load(_ url: URL) async -> NSImage? {
+    func cachedImage(for url: URL?) -> PlatformImage? { url.flatMap { cached($0) } }
+
+    func cachedBlurred(_ url: URL, radius: CGFloat = 18) -> PlatformImage? {
+        blurredCache.object(forKey: "\(url.absoluteString)#blur\(Int(radius))" as NSString)
+    }
+
+    func load(_ url: URL) async -> PlatformImage? {
         if let i = cached(url) { return i }
-        var r = URLRequest(url: url)
-        r.setValue(browserUA, forHTTPHeaderField: "User-Agent")
-        r.setValue(biliReferer, forHTTPHeaderField: "Referer")
-        guard let (data, _) = try? await session.data(for: r) else { return nil }
-        // Decode now, off the main thread; NSImage(data:) would decode lazily while drawing on main.
-        let decoded: NSImage? = await Task.detached(priority: .utility) {
-            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-                  let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-            else { return NSImage(data: data) }
-            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let existing: Task<PlatformImage?, Never> = lock.withLock {
+            if let t = inflight[url] { return t }
+            let t = Task<PlatformImage?, Never> { [self] in
+                defer {
+                    self.lock.withLock { self.inflight[url] = nil }
+                }
+                var r = URLRequest(url: url)
+                r.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+                r.setValue(biliReferer, forHTTPHeaderField: "Referer")
+                guard let (data, _) = try? await self.session.data(for: r) else { return nil }
+                // Decode now, off the main thread; lazy decoding would happen while drawing on main.
+                let decoded: PlatformImage? = await Task.detached(priority: .utility) {
+                    PlatformImage.decodedFromData(data)
+                }.value
+                guard let img = decoded else { return nil }
+                let cost = img.platformCGImage.map { $0.bytesPerRow * $0.height } ?? (data.count * 4)
+                self.cache.setObject(img, forKey: url as NSURL, cost: cost)
+                return img
+            }
+            inflight[url] = t
+            return t
+        }
+        return await existing.value
+    }
+
+    /// Pre-blurs a small thumbnail once off the main thread so full-screen cards/remotes never run live GPU blur passes.
+    func loadBlurred(_ url: URL, radius: CGFloat = 18) async -> PlatformImage? {
+        let key = "\(url.absoluteString)#blur\(Int(radius))" as NSString
+        if let hit = blurredCache.object(forKey: key) { return hit }
+        let thumbURL = thumbnail(url, width: 160) ?? url
+        guard let srcImg = await load(thumbURL), let cg = srcImg.platformCGImage else { return nil }
+        let blurred: PlatformImage? = await Task.detached(priority: .utility) {
+            let ci = CIImage(cgImage: cg)
+            let extent = ci.extent
+            let clamped = ci.clampedToExtent()
+            let blur = CIFilter.gaussianBlur()
+            blur.inputImage = clamped
+            blur.radius = Float(radius)
+            guard let out = blur.outputImage?.cropped(to: extent),
+                  let rendered = Self.blurContext.createCGImage(out, from: extent) else { return nil }
+            return PlatformImage.fromCGImage(rendered)
         }.value
-        guard let img = decoded else { return nil }
-        cache.setObject(img, forKey: url as NSURL, cost: data.count * 4)
-        return img
+        guard let blurred else { return nil }
+        let cost = blurred.platformCGImage.map { $0.bytesPerRow * $0.height } ?? 163_840
+        blurredCache.setObject(blurred, forKey: key, cost: cost)
+        return blurred
+    }
+}
+
+/// Static pre-blurred artwork backdrop without per-frame live CoreAnimation Gaussian blur overdraw.
+struct BlurredRemoteBackdrop: View {
+    let url: URL?
+    var radius: CGFloat = 18
+    @State private var image: PlatformImage?
+
+    init(url: URL?, radius: CGFloat = 18) {
+        self.url = url
+        self.radius = radius
+        _image = State(initialValue: url.flatMap { ImageCache.shared.cachedBlurred($0, radius: radius) })
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(platformImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .transition(.opacity)
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            if let hit = ImageCache.shared.cachedBlurred(url, radius: radius) {
+                if image !== hit { image = hit }
+                return
+            }
+            let blurred = await ImageCache.shared.loadBlurred(url, radius: radius)
+            withAnimation(.easeOut(duration: 0.25)) { image = blurred }
+        }
     }
 }
 
 struct RemoteImage: View {
     let url: URL?
     var contentMode: ContentMode = .fill
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
 
     init(url: URL?, contentMode: ContentMode = .fill) {
         self.url = url
@@ -282,7 +407,7 @@ struct RemoteImage: View {
         ZStack {
             Rectangle().fill(Color.secondary.opacity(0.12))
             if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: contentMode)
+                Image(platformImage: image).resizable().aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
             }
         }
@@ -303,12 +428,6 @@ struct Avatar: View {
             .frame(width: size, height: size)
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(.primary.opacity(0.08)))
-    }
-}
-
-extension View {
-    func hoverCursor() -> some View {
-        onHover { inside in inside ? NSCursor.pointingHand.push() : NSCursor.pop() }
     }
 }
 

@@ -200,8 +200,7 @@ struct CommentRow: View {
                 Text(c.message).font(.system(size: 14)).lineSpacing(4)
                     .contextMenu {
                         Button(L("拷贝评论")) {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(c.message, forType: .string)
+                            Platform.copyString(c.message)
                         }
                     }
                 HStack(spacing: 6) {
@@ -282,7 +281,9 @@ struct CommentComposer: View {
                         .lineLimit(1...8)
                         .focused($focused)
                         .onSubmit { submit() }
+                        #if os(macOS)
                         .onExitCommand { focused = false }
+                        #endif
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
                         .background(Theme.text.opacity(focused ? 0.09 : 0.06), in: RoundedRectangle(cornerRadius: 8))
