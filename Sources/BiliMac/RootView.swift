@@ -25,9 +25,9 @@ struct RootView: View {
 
     /// 应用内全屏 / 屏幕全屏: the playing video fills the window.
     @ViewBuilder private func fullPlayerView(safeInsets: EdgeInsets) -> some View {
-        if app.route == .featured {
+        if app.route == .featured && !Platform.isPhone {
             FeaturedView(feed: app.featured, actions: app.nowActions, fullBleed: true)
-        } else if let p = app.nowPlaying {
+        } else if let p = (app.route == .featured ? (app.featured.current ?? app.nowPlaying) : app.nowPlaying) {
             #if os(macOS)
             let topInset: CGFloat = app.playerMode == .appFull ? 22 : 0
             let leadingInset: CGFloat = app.playerMode == .appFull ? 64 : 0
@@ -38,8 +38,8 @@ struct RootView: View {
             #else
             let isPhone = Platform.isPhone
             let topInset: CGFloat = isPhone ? max(safeInsets.top, 10) : max(safeInsets.top, 24)
-            let leadingInset: CGFloat = isPhone ? max(safeInsets.leading, 8) : safeInsets.leading
-            let trailingInset: CGFloat = isPhone ? max(safeInsets.trailing, 8) : safeInsets.trailing
+            let leadingInset: CGFloat = isPhone ? max(safeInsets.leading, 14) : safeInsets.leading
+            let trailingInset: CGFloat = isPhone ? max(safeInsets.trailing, 14) : safeInsets.trailing
             let bottomInset: CGFloat = isPhone ? max(safeInsets.bottom, 12) : max(safeInsets.bottom, 20)
             let topLeading: AnyView? = AnyView(
                 ChromeIcon(icon: "chevron.backward", help: L("退出全屏"), barCompact: true) {
@@ -48,12 +48,14 @@ struct RootView: View {
             )
             let topTrailing: AnyView? = AnyView(
                 HStack(spacing: 4) {
-                    ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放"), barCompact: true) {
-                        app.leaveVideos()
-                    }
-                    ChromeIcon(icon: "xmark", help: L("关闭播放器"), barCompact: true) {
-                        app.leaveVideos()
-                        app.closeNowPlaying()
+                    if app.route != .featured {
+                        ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放"), barCompact: true) {
+                            app.leaveVideos()
+                        }
+                        ChromeIcon(icon: "xmark", help: L("关闭播放器"), barCompact: true) {
+                            app.leaveVideos()
+                            app.closeNowPlaying()
+                        }
                     }
                 }
             )

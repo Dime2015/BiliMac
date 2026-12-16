@@ -226,17 +226,31 @@ private struct FloatingPlaced: View {
 
     var body: some View {
         let availW = max(200, maxXBound - minXBound)
-        let availH = max(140, maxYBound - minYBound)
+        let availH: CGFloat = {
+            switch item.placement {
+            case .below:
+                return max(160, maxYBound - (rect.maxY + gap))
+            case .above:
+                return max(160, (rect.minY - gap) - minYBound)
+            case .left:
+                return max(160, maxYBound - minYBound)
+            }
+        }()
         Group {
             #if os(iOS)
             if Platform.isPhone {
-                ScrollView(.vertical, showsIndicators: false) {
+                ViewThatFits(in: .vertical) {
                     item.content
+                        .frame(maxWidth: availW)
+                        .fixedSize()
+                    ScrollView(.vertical, showsIndicators: true) {
+                        item.content
+                            .frame(maxWidth: availW)
+                    }
+                    .frame(maxWidth: availW, maxHeight: availH)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(color: Theme.shadow, radius: 20, y: 10)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: availW, maxHeight: availH)
-                .fixedSize(horizontal: false, vertical: true)
             } else {
                 item.content
                     .frame(maxWidth: availW, maxHeight: availH)

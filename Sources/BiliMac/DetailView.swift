@@ -506,10 +506,10 @@ struct VideoScreen: View {
                             }
                             .buttonStyle(.pressable)
                         }
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 2),
-                                  alignment: .leading, spacing: 18) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Platform.isPhone ? 10 : 16, alignment: .top), count: 2),
+                                  alignment: .leading, spacing: Platform.isPhone ? 14 : 18) {
                             ForEach(d.related) { r in
-                                ShelfCard(card: r) { app.open(r) }
+                                ShelfCard(card: r, compactPhone: Platform.isPhone) { app.open(r) }
                                     .contextMenu { CardMenu(card: r) }
                             }
                         }

@@ -356,7 +356,15 @@ struct SearchPage: View {
                         HStack(spacing: 10) {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 SlidingChips(options: SearchOrder.allCases.map { ($0, $0.label) }, selection: $model.order, style: .white)
+                                    .padding(.trailing, 14)
                             }
+                            .mask(
+                                HStack(spacing: 0) {
+                                    Color.black
+                                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                        .frame(width: 18)
+                                }
+                            )
                             Dropdown(options: SearchDuration.allCases.map { ($0, $0.label) }, selection: $model.duration)
                                 .fixedSize()
                         }
@@ -416,7 +424,15 @@ struct SearchPage: View {
                         HStack(spacing: 10) {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 SlidingChips(options: SearchOrder.allCases.map { ($0, $0.label) }, selection: $model.order, style: .white)
+                                    .padding(.trailing, 14)
                             }
+                            .mask(
+                                HStack(spacing: 0) {
+                                    Color.black
+                                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                        .frame(width: 18)
+                                }
+                            )
                             Dropdown(options: SearchDuration.allCases.map { ($0, $0.label) }, selection: $model.duration)
                                 .fixedSize()
                         }
@@ -679,25 +695,29 @@ private struct LiveTile: View {
                     .overlay(RemoteImage(url: thumbnail(room.cover, width: 560)))
                     .overlay(alignment: .topLeading) {
                         if room.live {
-                            HStack(spacing: 4) {
-                                Circle().fill(.white).frame(width: 5, height: 5)
-                                Text(L("直播中")).font(.system(size: 10.5, weight: .bold))
+                            HStack(spacing: 3) {
+                                Circle().fill(.white).frame(width: Platform.isPhone ? 4 : 5, height: Platform.isPhone ? 4 : 5)
+                                Text(L("直播中")).font(.system(size: Platform.isPhone ? 9.5 : 10.5, weight: .bold))
                             }
-                            .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(Theme.pink, in: Capsule()).padding(8)
+                            .foregroundStyle(.white).padding(.horizontal, Platform.isPhone ? 6 : 7).padding(.vertical, Platform.isPhone ? 2 : 3)
+                            .background(Theme.pink, in: Capsule()).padding(Platform.isPhone ? 6 : 8)
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if room.online > 0 {
-                            Text(Lf("%@ 人看过", formatCount(room.online))).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.55), in: Capsule()).padding(8)
+                            Text(Lf("%@ 人看过", formatCount(room.online))).font(.system(size: Platform.isPhone ? 10 : 11, weight: .semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, Platform.isPhone ? 5 : 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).padding(Platform.isPhone ? 6 : 8)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Platform.isIOS ? 14 : 8, style: .continuous))
-                Text(room.title).font(.system(size: Platform.isIOS ? 15 : 13.5, weight: .bold)).lineLimit(Platform.isIOS ? 2 : 1).foregroundStyle(Theme.text)
+                    .clipShape(RoundedRectangle(cornerRadius: Platform.isPhone ? 10 : (Platform.isIOS ? 14 : 8), style: .continuous))
+                Text(room.title)
+                    .font(.system(size: Platform.isPhone ? 13.5 : (Platform.isIOS ? 15 : 13.5), weight: Platform.isPhone ? .semibold : .bold))
+                    .lineLimit(Platform.isIOS ? 2 : 1, reservesSpace: Platform.isPhone)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(Theme.text)
                 HStack(spacing: 0) {
                     OwnerLink(name: room.uname, mid: room.uid)
-                    if !room.area.isEmpty { Text(" · " + room.area).font(.system(size: 12.5)).foregroundStyle(Theme.meta).lineLimit(1) }
+                    if !room.area.isEmpty { Text(" · " + room.area).font(.system(size: Platform.isPhone ? 11.5 : 12.5)).foregroundStyle(Theme.meta).lineLimit(1) }
                 }
             }
             .padding(Platform.isIOS ? 0 : 8)

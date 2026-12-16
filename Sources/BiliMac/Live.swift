@@ -628,6 +628,7 @@ struct LivePage: View {
                                 .padding(.vertical, Platform.isPhone ? 10 : 0)
                         }
                         SlidingChips(options: CompactTab.allCases.map { ($0, L($0.rawValue)) }, selection: $compactTab)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.bottom, Platform.isPhone ? 8 : 0)
                         Group {

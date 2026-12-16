@@ -1658,24 +1658,54 @@ struct ControlsBar: View {
 
     var body: some View {
         let isPhoneInline = Platform.isPhone && mode == .normal
-        VStack(spacing: isPhoneInline ? 2 : 6) {
-            ControlsScrubberSlot(controller: controller, visible: visible, solid: solid, heatMode: settings.heatMode)
-            HStack(spacing: Platform.isIOS ? 4 : 6) {
-                ControlsPlayPauseSlot(controller: controller, visible: visible)
-                    .layoutPriority(1)
-                ControlsTimeSlot(controller: controller, visible: visible)
-                    .layoutPriority(1)
-                    .padding(.leading, Platform.isIOS ? 2 : 4)
-                if let accessory { accessory.padding(.leading, 12) }
-                // Narrow players step down progressively and fold secondary tools into ··· on iOS.
-                AdaptiveRow(levels: Platform.isIOS ? 7 : 5, height: Platform.isIOS ? 40 : 32) { rightControls(level: $0) }
-                    .padding(.leading, Platform.isIOS ? 4 : 8)
+        VStack(spacing: isPhoneInline ? 0 : 6) {
+            ControlsScrubberSlot(controller: controller, visible: visible, solid: solid, heatMode: settings.heatMode, compactInline: isPhoneInline)
+            if isPhoneInline {
+                #if os(iOS)
+                HStack(spacing: 4) {
+                    ControlsPlayPauseSlot(controller: controller, visible: visible)
+                        .layoutPriority(1)
+                    ControlsTimeSlot(controller: controller, visible: visible)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    QualityPicker(controller: controller, compactPhone: true)
+                    ChromeIcon(icon: settings.danmakuOn ? "text.bubble.fill" : "text.bubble", help: L("弹幕 D"), active: settings.danmakuOn, barCompact: true) {
+                        settings.danmakuOn.toggle()
+                    }
+                    PlayerOverflowButton(
+                        controller: controller,
+                        mode: mode,
+                        level: 4,
+                        showEnhancements: $showEnhancements,
+                        showDanmakuPanel: $showDanmakuPanel,
+                        showDanmakuSend: $showDanmakuSend,
+                        phoneAspectFill: phoneAspectFill,
+                        onExternalToggle: { toggleExternalOutput() }
+                    )
+                    if let fs = onAppFull ?? onScreenFull {
+                        ChromeIcon(icon: "arrow.up.left.and.arrow.down.right", help: L("全屏"), active: false, barCompact: true, action: fs)
+                    }
+                }
+                .frame(height: 36)
+                #endif
+            } else {
+                HStack(spacing: Platform.isIOS ? 4 : 6) {
+                    ControlsPlayPauseSlot(controller: controller, visible: visible)
+                        .layoutPriority(1)
+                    ControlsTimeSlot(controller: controller, visible: visible)
+                        .layoutPriority(1)
+                        .padding(.leading, Platform.isIOS ? 2 : 4)
+                    if let accessory { accessory.padding(.leading, 12) }
+                    // Narrow players step down progressively and fold secondary tools into ··· on iOS.
+                    AdaptiveRow(levels: Platform.isIOS ? 7 : 5, height: Platform.isIOS ? 40 : 32) { rightControls(level: $0) }
+                        .padding(.leading, Platform.isIOS ? 4 : 8)
+                }
             }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, isPhoneInline ? 10 : 14)
-        .padding(.bottom, solid ? 8 : ((isPhoneInline ? 4 : 10) + bottomInset))
-        .padding(.top, solid ? 4 : (isPhoneInline ? 8 : 28))
+        .padding(.bottom, solid ? 8 : ((isPhoneInline ? 2 : 10) + bottomInset))
+        .padding(.top, solid ? 4 : (isPhoneInline ? 2 : 28))
         // No background here even when solid: an opaque bar would turn the heat curve, which pokes
         // up over the picture, black. The outside layout paints black behind the whole player.
         .contentShape(Rectangle())
@@ -1947,27 +1977,29 @@ private struct AudioBadge: View {
 private struct PickerPill: View {
     let title: String
     var accent = false
+    var compact = false
     var body: some View {
-        HStack(spacing: 5) {
-            Text(title).font(.system(size: 12.5, weight: .bold))
-            Image(systemName: "chevron.up").font(.system(size: 8, weight: .heavy)).opacity(0.7)
+        HStack(spacing: compact ? 3 : 5) {
+            Text(title).font(.system(size: compact ? 11.5 : 12.5, weight: .bold))
+            Image(systemName: "chevron.up").font(.system(size: compact ? 7 : 8, weight: .heavy)).opacity(0.7)
         }
         .foregroundStyle(accent ? Theme.pink : .white)
-        .padding(.horizontal, 10)
-        .frame(height: Platform.isIOS ? 30 : 26)
+        .padding(.horizontal, compact ? 8 : 10)
+        .frame(height: compact ? 24 : (Platform.isIOS ? 30 : 26))
         .background(.white.opacity(0.14), in: Capsule())
         .contentShape(Capsule())
-        .frame(minHeight: Platform.isIOS ? 40 : 26)
+        .frame(minHeight: compact ? 36 : (Platform.isIOS ? 40 : 26))
         .contentShape(Rectangle())
     }
 }
 
 struct QualityPicker: View {
     @ObservedObject var controller: PlayerController
+    var compactPhone = false
     @State private var open = false
     var body: some View {
         Button { withAnimation(Motion.pop) { open.toggle() } } label: {
-            PickerPill(title: (controller.video?.id ?? controller.clipQuality).map { shortQuality($0) } ?? L("画质"), accent: true)
+            PickerPill(title: (controller.video?.id ?? controller.clipQuality).map { shortQuality($0) } ?? L("画质"), accent: true, compact: compactPhone)
         }
         .buttonStyle(.pressable)
         // A single-file clip comes in one quality only.
@@ -2159,16 +2191,17 @@ private struct ControlsScrubberSlot: View {
     let visible: Bool
     let solid: Bool
     let heatMode: HeatMode
+    var compactInline: Bool = false
 
     private var slotHeight: CGFloat {
-        let hitHeight: CGFloat = Platform.isIOS ? 36 : 14
-        let heatHeight: CGFloat = 22
-        return hitHeight + (heatMode == .always ? heatHeight + 4 : 0)
+        let hitHeight: CGFloat = compactInline ? 20 : (Platform.isIOS ? 36 : 14)
+        let heatHeight: CGFloat = compactInline ? 14 : 22
+        return hitHeight + (!compactInline && heatMode == .always ? heatHeight + 4 : 0)
     }
 
     var body: some View {
         if visible {
-            LiveControlsScrubber(controller: controller, clock: controller.clock, solid: solid, heatMode: heatMode)
+            LiveControlsScrubber(controller: controller, clock: controller.clock, solid: solid, heatMode: heatMode, compactInline: compactInline)
         } else {
             Color.clear.frame(height: slotHeight)
         }
@@ -2180,10 +2213,12 @@ private struct LiveControlsScrubber: View {
     @ObservedObject var clock: PlaybackClock
     let solid: Bool
     let heatMode: HeatMode
+    var compactInline: Bool = false
 
     var body: some View {
         Scrubber(time: clock.time, duration: clock.duration, buffered: clock.buffered, style: .player,
                  heat: controller.heat, heatMode: heatMode, pictureGap: solid ? 4 : 0,
+                 compactInline: compactInline,
                  preview: { controller.previewImage(at: $0) }, onHoverStart: { controller.loadShotsIfNeeded() },
                  limit: controller.preview?.clip.length) { controller.seek(to: $0) }
     }
@@ -2313,6 +2348,8 @@ struct Scrubber: View {
     var heatMode: HeatMode = .off
     /// Gap between the top of the scrubber and the picture's bottom edge (outside layout's bar padding).
     var pictureGap: CGFloat = 0
+    /// Compact iPhone inline mode: tight track height, heat curve only while scrubbing and flush on track.
+    var compactInline: Bool = false
     /// Hover thumbnail for a time (YouTube-style storyboard); called when hovering starts too.
     var preview: ((Double) -> PlatformImage?)? = nil
     var onHoverStart: (() -> Void)? = nil
@@ -2322,10 +2359,10 @@ struct Scrubber: View {
     @State private var hoverX: CGFloat?
     @State private var dragX: CGFloat?
 
-    private let hitHeight: CGFloat = Platform.isIOS ? 36 : 14
-    private let heatHeight: CGFloat = 22
+    private var hitHeight: CGFloat { compactInline ? 20 : (Platform.isIOS ? 36 : 14) }
+    private var heatHeight: CGFloat { compactInline ? 14 : 22 }
     /// "Always" keeps room for the curve so it never covers the picture.
-    private var reservesHeat: Bool { style == .player && heatMode == .always }
+    private var reservesHeat: Bool { style == .player && !compactInline && heatMode == .always }
 
     var body: some View {
         GeometryReader { g in
@@ -2336,13 +2373,19 @@ struct Scrubber: View {
             let loaded = frac(buffered)
             let hover = hoverX ?? (style == .player ? Env.scrubHover.map { w * $0 } : nil)
             let active = hover != nil || dragX != nil
-            let trackH: CGFloat = active ? (style == .player ? 6 : 5) : 4
+            let trackH: CGFloat = active ? (style == .player ? 6 : 5) : (compactInline ? 3 : 4)
             let base: Color = style == .bar ? Theme.line : .white.opacity(0.25)
             let fill: Color = style == .bar ? (active ? Theme.pink : Theme.text) : Theme.pink
-            let showHeat = style == .player && !heat.isEmpty && (heatMode == .always || (heatMode == .hover && (active || Platform.isIOS)))
-            // Hover: the curve stands on the picture's bottom edge, so no black strip shows between them.
-            // Always: it lives in the reserved black space above the track.
-            let heatBottom = reservesHeat ? midY - 5 : -pictureGap
+            let showHeat: Bool = {
+                guard style == .player && !heat.isEmpty else { return false }
+                if compactInline {
+                    // On compact iPhone inline player, only show heat curve while actively scrubbing (or Always).
+                    return heatMode == .always || (heatMode == .hover && active)
+                }
+                return heatMode == .always || (heatMode == .hover && (active || Platform.isIOS))
+            }()
+            // Sit flush right on top of the track on compact iPhone inline (no giant void gap over subtitles).
+            let heatBottom = (reservesHeat || compactInline || Platform.isIOS) ? midY - 4 : -pictureGap
             ZStack(alignment: .topLeading) {
                 if showHeat {
                     ZStack(alignment: .leading) {

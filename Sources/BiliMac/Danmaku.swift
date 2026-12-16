@@ -190,8 +190,11 @@ final class DanmakuEngine {
     static func scale(height: CGFloat, setting: Double) -> Double {
         let raw: Double
         #if os(iOS)
-        if Platform.isPhone && height < 640 {
-            raw = min(max(Double(height) / 580, 0.55), 1.0)
+        if Platform.isPhone {
+            // Cap effective height at 440 pt on iPhone so tall vertical-feed canvases (Featured portrait ~750pt)
+            // never scale up to giant desktop 22pt+ danmaku.
+            let h = min(Double(height), 440)
+            raw = min(max(h / 580, 0.54), 0.76)
         } else {
             raw = min(max(Double(height) / 720, 1), 4.5)
         }

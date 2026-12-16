@@ -236,7 +236,7 @@ struct SearchTextField: View {
             .textInputAutocapitalization(.never)
             .focused($isFocused)
             .onChange(of: isFocused) { _, f in onFocus(f) }
-            .onChange(of: text) { _, _ in onEdit() }
+            .onChange(of: text) { _, _ in if isFocused { onEdit() } }
             .onSubmit(onSubmit)
             .onReceive(NotificationCenter.default.publisher(for: .init("BiliMacFocusSearch"))) { _ in
                 isFocused = true
@@ -392,8 +392,8 @@ private struct HotRow: View {
                     .frame(width: 18)
                 Text(word.keyword).font(.system(size: 13.5)).lineLimit(1)
                 if let icon = word.icon {
-                    RemoteImage(url: icon, contentMode: .fit).frame(height: 14).frame(maxWidth: 30)
-                        .background(.clear)
+                    RemoteImage(url: icon, contentMode: .fit, showPlaceholder: false)
+                        .frame(height: 14)
                 }
                 Spacer()
             }

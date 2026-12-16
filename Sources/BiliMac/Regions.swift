@@ -357,8 +357,16 @@ private extension RegionTags {
                         .buttonStyle(.pressable)
                     }
                 }
+                .padding(.trailing, 14)
                 .padding(.vertical, 2)
             }
+            .mask(
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 22)
+                }
+            )
             Button { showMore = true } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "square.grid.2x2")

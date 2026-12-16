@@ -82,6 +82,19 @@ struct TintedPanel<Content: View>: View {
     var height: CGFloat = 340
     @ViewBuilder var content: () -> Content
     var body: some View {
+        #if os(iOS)
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background {
+                ZStack(alignment: .top) {
+                    Theme.panel.ignoresSafeArea()
+                    LinearGradient(colors: [tint, tint.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: height + 80)
+                        .animation(.easeOut(duration: 0.6), value: tint)
+                        .ignoresSafeArea(edges: .top)
+                }
+            }
+        #else
         ZStack(alignment: .top) {
             Theme.panel
             LinearGradient(colors: [tint, tint.opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -89,7 +102,8 @@ struct TintedPanel<Content: View>: View {
                 .animation(.easeOut(duration: 0.6), value: tint)
             content()
         }
-        .clipShape(RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        #endif
     }
 }
 

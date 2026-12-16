@@ -65,6 +65,7 @@ struct FeaturedView: View {
             #endif
             SideBySide(panelWidth: panelWidth, spacing: 0, shown: panelOn ? 1 : 0) {
                 FillStack {
+                    Color.black.ignoresSafeArea()
                     if placeholder {
                         Color.black
                     } else if let c = feed.current {
@@ -211,7 +212,7 @@ struct FeaturedView: View {
                 }
                 .padding(.leading, compact ? 14 : 28)
                 .padding(.trailing, compact ? 10 : (showNext ? 300 : 20))
-                .padding(.bottom, Platform.isPhone ? 68 : (compact ? 84 : 88))
+                .padding(.bottom, Platform.isPhone ? 72 : (compact ? 84 : 88))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(visible)
             }

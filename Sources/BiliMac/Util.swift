@@ -517,17 +517,21 @@ struct BlurredRemoteBackdrop: View {
 struct RemoteImage: View {
     let url: URL?
     var contentMode: ContentMode = .fill
+    var showPlaceholder: Bool = true
     @State private var image: PlatformImage?
 
-    init(url: URL?, contentMode: ContentMode = .fill) {
+    init(url: URL?, contentMode: ContentMode = .fill, showPlaceholder: Bool = true) {
         self.url = url
         self.contentMode = contentMode
+        self.showPlaceholder = showPlaceholder
         _image = State(initialValue: url.flatMap { ImageCache.shared.cached($0) })
     }
 
     var body: some View {
         ZStack {
-            Rectangle().fill(Color.secondary.opacity(0.12))
+            if showPlaceholder {
+                Rectangle().fill(Color.secondary.opacity(0.12))
+            }
             if let image {
                 Image(platformImage: image).resizable().aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
