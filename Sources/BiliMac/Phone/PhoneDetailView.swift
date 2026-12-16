@@ -90,7 +90,16 @@ struct PhoneVideoDetailView: View {
             .overlay(alignment: .top) {
                 TopPullHintPill(text: L("松手缩到底栏"), isVisible: detailDrag.isDragging, crossed: detailDrag.crossedDetent)
             }
-            .clipShape(RoundedRectangle(cornerRadius: dragActive ? max(12, p * 26) : 0, style: .continuous))
+            .background {
+                if !dragActive {
+                    VStack(spacing: 0) {
+                        Color.black.frame(height: 120)
+                        Theme.panel
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+            .modifier(ConditionalCornerClip(active: dragActive, radius: max(12, p * 26)))
             .scaleEffect(detailDrag.isDismissing ? 0.76 : (1 - p * 0.12), anchor: .bottom)
             .offset(y: detailDrag.dragOffset)
             .opacity((hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1) * (detailDrag.isDismissing ? 0 : Double(1 - p * 0.15)))
@@ -598,6 +607,18 @@ struct PhoneVideoDetailView: View {
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
+    }
+}
+
+private struct ConditionalCornerClip: ViewModifier {
+    let active: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        if active {
+            content.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            content
+        }
     }
 }
 

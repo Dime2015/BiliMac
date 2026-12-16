@@ -263,11 +263,13 @@ struct PhoneRootView: View {
 
     @ViewBuilder private var pageHost: some View {
         let isDraggingDetail = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
-        let isHeroOpen: Bool = {
-            if case .video = app.route, hero.active != nil { return true }
+        let isHeroAnimating: Bool = {
+            if case .video = app.route, hero.active != nil {
+                return hero.phase == .opening || hero.phase == .closing
+            }
             return false
         }()
-        let revealUnderlay = (isDraggingDetail || isHeroOpen) && app.route != .home
+        let revealUnderlay = (isDraggingDetail || isHeroAnimating) && app.route != .home
 
         ZStack {
             // Keep main tab views alive so switching tabs preserves scroll position & data

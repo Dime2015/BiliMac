@@ -75,7 +75,7 @@ struct PhoneInlinePlayer: View {
                         .allowsHitTesting(false)
                 }
 
-                // Top bar
+                // Top bar (hit-shielded so taps on the bar never hide chrome)
                 HStack(spacing: 4) {
                     inlineIconButton("chevron.left") { onBack() }
                     inlineIconButton("chevron.down") { onMinimize() }
@@ -87,19 +87,25 @@ struct PhoneInlinePlayer: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.top, 2)
+                .padding(.bottom, 4)
+                .background {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ui.activity() }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .opacity(show ? 1 : 0)
                 .allowsHitTesting(show)
 
-                // Slim low-occlusion bottom bar
+                // Slim low-occlusion bottom bar (hit-shielded + generous 40pt touch targets)
                 VStack(spacing: 2) {
                     PhonePlayerScrubber(controller: controller, compact: true) {
                         ui.activity()
                     }
                     .padding(.horizontal, 12)
 
-                    HStack(spacing: 6) {
-                        PhonePlayPauseIcon(clock: controller.clock, size: 17) {
+                    HStack(spacing: 4) {
+                        PhonePlayPauseIcon(clock: controller.clock, size: 17, hitSize: 40) {
                             Haptics.impact(.light)
                             ui.activity()
                             controller.togglePlay()
@@ -114,9 +120,11 @@ struct PhoneInlinePlayer: View {
                             Text(shortQuality(controller.video?.id ?? controller.clipQuality ?? 0))
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(Theme.pink)
-                                .padding(.horizontal, 8)
-                                .frame(height: 24)
+                                .padding(.horizontal, 9)
+                                .frame(height: 26)
                                 .background(.black.opacity(0.45), in: Capsule())
+                                .frame(minHeight: 40)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
 
@@ -126,10 +134,10 @@ struct PhoneInlinePlayer: View {
                             settings.danmakuOn.toggle()
                         } label: {
                             Image(systemName: settings.danmakuOn ? "text.bubble.fill" : "text.bubble")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(settings.danmakuOn ? Theme.pink : .white.opacity(0.85))
-                                .frame(width: 30, height: 30)
-                                .touchHitTarget(40)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(settings.danmakuOn ? Theme.pink : .white.opacity(0.88))
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
 
@@ -139,15 +147,20 @@ struct PhoneInlinePlayer: View {
                             onFullscreen()
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .touchHitTarget(40)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 5)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 2)
+                }
+                .background {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ui.activity() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .opacity(show ? 1 : 0)
@@ -190,7 +203,8 @@ struct PhoneInlinePlayer: View {
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(.black.opacity(0.32), in: Circle())
-                .touchHitTarget(42)
+                .frame(width: 42, height: 42)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
     }
@@ -247,7 +261,7 @@ struct PhoneFullscreenPlayer: View {
         let leadPad = max(safeInsets.leading, 20)
         let trailPad = max(safeInsets.trailing, 20)
         let topPad = max(safeInsets.top, 12)
-        let botPad = max(safeInsets.bottom, 14)
+        let botPad = max(safeInsets.bottom, 16)
 
         GeometryReader { g in
             ZStack {
@@ -349,16 +363,18 @@ struct PhoneFullscreenPlayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
 
-                // Top Bar
-                HStack(spacing: 10) {
+                // Top Bar (hit-shielded so taps on the top bar never accidentally dismiss chrome)
+                HStack(spacing: 8) {
                     fsIconButton("chevron.backward") { onExit() }
 
                     if let face = ownerFace {
                         Button {
                             if let mid = ownerMid { onOwnerTap(mid) }
                         } label: {
-                            Avatar(url: face, size: 26)
+                            Avatar(url: face, size: 28)
                                 .overlay(Circle().strokeBorder(.white.opacity(0.3), lineWidth: 0.75))
+                                .frame(minWidth: 36, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -372,6 +388,8 @@ struct PhoneFullscreenPlayer: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.9))
                                     .lineLimit(1)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .fixedSize(horizontal: true, vertical: false)
@@ -403,15 +421,21 @@ struct PhoneFullscreenPlayer: View {
                         activeSheet = .more
                     }
                 }
-                .padding(.leading, leadPad)
-                .padding(.trailing, trailPad)
-                .padding(.top, topPad)
+                .padding(.leading, max(12, leadPad - 6))
+                .padding(.trailing, max(12, trailPad - 6))
+                .padding(.top, max(4, topPad - 4))
+                .padding(.bottom, 6)
+                .background {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ui.activity() }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .opacity(show ? 1 : 0)
                 .allowsHitTesting(show)
 
-                // Bottom Bar
-                VStack(spacing: 6) {
+                // Bottom Bar (hit-shielded across full bottom strip + 44×44pt targets on every control)
+                VStack(spacing: 2) {
                     HStack(spacing: 10) {
                         PhoneTimeReadout(clock: controller.clock, fontSize: 12, showTotal: false)
                         PhonePlayerScrubber(controller: controller, compact: false) {
@@ -422,9 +446,10 @@ struct PhoneFullscreenPlayer: View {
                             .foregroundStyle(.white.opacity(0.75))
                             .fixedSize()
                     }
+                    .padding(.horizontal, 6)
 
-                    HStack(spacing: 8) {
-                        PhonePlayPauseIcon(clock: controller.clock, size: 19) {
+                    HStack(spacing: 4) {
+                        PhonePlayPauseIcon(clock: controller.clock, size: 19, hitSize: 44) {
                             Haptics.impact(.light)
                             ui.activity()
                             controller.togglePlay()
@@ -435,44 +460,45 @@ struct PhoneFullscreenPlayer: View {
                             onNext()
                         }
 
-                        // Danmaku toggle + quick composer pill
-                        HStack(spacing: 4) {
-                            Button {
-                                Haptics.selection()
-                                ui.activity()
-                                settings.danmakuOn.toggle()
-                            } label: {
-                                Image(systemName: settings.danmakuOn ? "text.bubble.fill" : "text.bubble")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(settings.danmakuOn ? Theme.pink : .white.opacity(0.8))
-                                    .frame(width: 34, height: 34)
-                            }
-                            .buttonStyle(.pressable)
-
-                            Button {
-                                ui.activity()
-                                activeSheet = .danmakuSettings
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.85))
-                                    .frame(width: 32, height: 34)
-                            }
-                            .buttonStyle(.pressable)
-
-                            Button {
-                                ui.activity()
-                                activeSheet = .composeDanmaku
-                            } label: {
-                                Text(L("发条弹幕…"))
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.white.opacity(0.72))
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 30)
-                                    .background(.white.opacity(0.14), in: Capsule())
-                            }
-                            .buttonStyle(.pressable)
+                        Button {
+                            Haptics.selection()
+                            ui.activity()
+                            settings.danmakuOn.toggle()
+                        } label: {
+                            Image(systemName: settings.danmakuOn ? "text.bubble.fill" : "text.bubble")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(settings.danmakuOn ? Theme.pink : .white.opacity(0.85))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.pressable)
+
+                        Button {
+                            ui.activity()
+                            activeSheet = .danmakuSettings
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressable)
+
+                        Button {
+                            ui.activity()
+                            activeSheet = .composeDanmaku
+                        } label: {
+                            Text(L("发条弹幕…"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .padding(.horizontal, 13)
+                                .frame(height: 32)
+                                .background(.white.opacity(0.15), in: Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressable)
 
                         Spacer(minLength: 8)
 
@@ -501,9 +527,15 @@ struct PhoneFullscreenPlayer: View {
                         }
                     }
                 }
-                .padding(.leading, leadPad)
-                .padding(.trailing, trailPad)
+                .padding(.leading, max(12, leadPad - 6))
+                .padding(.trailing, max(12, trailPad - 6))
+                .padding(.top, 4)
                 .padding(.bottom, botPad)
+                .background {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { ui.activity() }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .opacity(show ? 1 : 0)
                 .allowsHitTesting(show)
@@ -538,9 +570,9 @@ struct PhoneFullscreenPlayer: View {
             action()
         } label: {
             Image(systemName: systemName)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16.5, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
@@ -552,11 +584,14 @@ struct PhoneFullscreenPlayer: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 12.5, weight: .bold))
                 .foregroundStyle(accent ? Theme.pink : .white)
-                .padding(.horizontal, 11)
-                .frame(height: 30)
-                .background(.white.opacity(0.14), in: Capsule())
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(.black.opacity(0.42), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
         .fixedSize()
@@ -576,6 +611,7 @@ struct PhoneFullscreenPlayer: View {
 private struct PhonePlayPauseIcon: View {
     @ObservedObject var clock: PlaybackClock
     let size: CGFloat
+    var hitSize: CGFloat = 44
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -583,8 +619,8 @@ private struct PhonePlayPauseIcon: View {
                 .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: size, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .touchHitTarget(42)
+                .frame(width: hitSize, height: hitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
     }

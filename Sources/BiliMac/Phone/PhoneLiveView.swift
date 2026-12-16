@@ -364,7 +364,7 @@ struct PhoneLiveRoomView: View {
                 .padding(.top, topPad)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 6) {
                     Button {
                         Haptics.impact(.light)
                         live.togglePlay()
@@ -373,7 +373,8 @@ struct PhoneLiveRoomView: View {
                         Image(systemName: live.playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 42, height: 42)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
 
@@ -392,9 +393,11 @@ struct PhoneLiveRoomView: View {
                             Text(live.qualityLabel)
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(Theme.pink)
-                                .padding(.horizontal, 9)
-                                .frame(height: 26)
-                                .background(.white.opacity(0.14), in: Capsule())
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
+                                .background(.black.opacity(0.45), in: Capsule())
+                                .frame(minHeight: 42)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
                     }
@@ -406,7 +409,8 @@ struct PhoneLiveRoomView: View {
                         Image(systemName: settings.danmakuOn ? "text.bubble.fill" : "text.bubble")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(settings.danmakuOn ? Theme.pink : .white.opacity(0.85))
-                            .frame(width: 32, height: 32)
+                            .frame(width: 42, height: 42)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
 
@@ -417,13 +421,19 @@ struct PhoneLiveRoomView: View {
                         Image(systemName: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 42, height: 42)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
                 }
                 .padding(.leading, leadPad)
                 .padding(.trailing, trailPad)
                 .padding(.bottom, botPad)
+                .background {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { scheduleHide() }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
