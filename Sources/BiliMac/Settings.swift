@@ -83,6 +83,18 @@ enum AppAppearance: String, CaseIterable, Identifiable {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
+        #elseif os(iOS)
+        let style: UIUserInterfaceStyle
+        switch self {
+        case .system: style = .unspecified
+        case .light: style = .light
+        case .dark: style = .dark
+        }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
         #endif
     }
 }
@@ -122,9 +134,43 @@ enum HeatMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .hover: return L("悬停时显示")
+        case .hover: return Platform.isIOS ? L("显示控件时") : L("悬停时显示")
         case .always: return L("一直显示")
         case .off: return L("不显示")
+        }
+    }
+}
+
+/// iPhone home & discovery feed card layout density.
+enum PhoneFeedLayout: String, CaseIterable, Identifiable {
+    case twoColumn, singleColumn
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .twoColumn: return L("双列紧凑")
+        case .singleColumn: return L("单列大图")
+        }
+    }
+}
+
+/// Maximum video quality when playing on cellular data (iPhone / cellular iPad).
+enum CellularQualityCap: String, CaseIterable, Identifiable {
+    case unlimited, p1080, p720, p480
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .unlimited: return L("不限画质")
+        case .p1080: return L("最高 1080P")
+        case .p720: return L("最高 720P")
+        case .p480: return L("最高 480P")
+        }
+    }
+    var maxQn: Int? {
+        switch self {
+        case .unlimited: return nil
+        case .p1080: return 80
+        case .p720: return 64
+        case .p480: return 32
         }
     }
 }
@@ -273,6 +319,10 @@ final class AppSettings: ObservableObject {
             }
         }
     }
+    // iPhone 布局与移动网络策略
+    @Published var phoneFeedLayout: PhoneFeedLayout { didSet { d.set(phoneFeedLayout.rawValue, forKey: "phoneFeedLayout") } }
+    @Published var cellularQualityCap: CellularQualityCap { didSet { d.set(cellularQualityCap.rawValue, forKey: "cellularQualityCap") } }
+    @Published var wifiOnlyDownload: Bool { didSet { d.set(wifiOnlyDownload, forKey: "wifiOnlyDownload") } }
 
     private init() {
         let d = UserDefaults.standard
@@ -352,6 +402,9 @@ final class AppSettings: ObservableObject {
         } else {
             displayAudioProfiles = []
         }
+        phoneFeedLayout = PhoneFeedLayout(rawValue: d.string(forKey: "phoneFeedLayout") ?? "") ?? .twoColumn
+        cellularQualityCap = CellularQualityCap(rawValue: d.string(forKey: "cellularQualityCap") ?? "") ?? .p1080
+        wifiOnlyDownload = b("wifiOnlyDownload", true)
     }
 }
 

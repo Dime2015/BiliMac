@@ -201,10 +201,10 @@ private struct SpaceTabBar: View {
     @ObservedObject var model: SpaceModel
     @Namespace private var ns
     @FocusState private var searchFocused: Bool
-    @State private var width: CGFloat = 900
+    @State private var width: CGFloat = Platform.isPhone ? 390 : 900
 
     var body: some View {
-        let stacked = width < 720
+        let stacked = Platform.isPhone || width < 720
         VStack(spacing: 0) {
             if stacked {
                 VStack(alignment: .leading, spacing: 10) {
@@ -227,7 +227,7 @@ private struct SpaceTabBar: View {
     }
 
     private var tabsRow: some View {
-        HStack(alignment: .center, spacing: 24) {
+        HStack(alignment: .center, spacing: Platform.isPhone ? 18 : 24) {
             tab(.home, icon: "house.fill", L("主页"), color: Color(hex: 0x4CB45C))
             tab(.dynamics, icon: "fanblades.fill", L("动态"), color: Theme.pink)
             tab(.videos, icon: "play.tv.fill", L("投稿"), count: model.info.map { tabCount($0.archives) }, color: Theme.blue)
@@ -239,16 +239,16 @@ private struct SpaceTabBar: View {
     private func tab(_ t: SpaceModel.Tab, icon: String, _ title: String, count: String? = nil, color: Color) -> some View {
         let on = model.searchTerm == nil && model.tab == t
         return Button { model.select(t) } label: {
-            HStack(spacing: 7) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(color)
-                Text(title).font(.system(size: 16, weight: on ? .bold : .medium))
+            HStack(spacing: Platform.isPhone ? 5 : 7) {
+                Image(systemName: icon).font(.system(size: Platform.isPhone ? 14 : 16, weight: .semibold)).foregroundStyle(color)
+                Text(title).font(.system(size: Platform.isPhone ? 14.5 : 16, weight: on ? .bold : .medium))
                 if let count {
-                    Text(count).font(.system(size: 13.5, weight: .medium)).monospacedDigit()
+                    Text(count).font(.system(size: Platform.isPhone ? 12 : 13.5, weight: .medium)).monospacedDigit()
                         .foregroundStyle(on ? Theme.pink : Theme.text3)
                 }
             }
             .foregroundStyle(on ? Theme.pink : Theme.text)
-            .padding(.bottom, 14)
+            .padding(.bottom, Platform.isPhone ? 10 : 14)
             .overlay(alignment: .bottom) {
                 if on {
                     Capsule().fill(Theme.pink).frame(height: 3)
@@ -271,14 +271,14 @@ private struct SpaceTabBar: View {
             if !model.query.isEmpty || model.searchTerm != nil {
                 Button { model.clearSearch() } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.text3)
-                        .touchHitTarget(36)
+                        .touchHitTarget(44)
                 }
                 .buttonStyle(.pressable)
                 .help(L("清除搜索"))
             }
             Button { model.search() } label: {
                 Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
-                    .touchHitTarget(36)
+                    .touchHitTarget(44)
             }
             .buttonStyle(.pressable)
             .help(L("搜索"))
@@ -1007,54 +1007,98 @@ private struct SpaceHeader: View {
 
     var body: some View {
         let i = model.info
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Platform.isPhone ? 12 : 16) {
             // Banner: the uploader's own space header image.
             Color.clear
-                .frame(height: 168)
+                .frame(height: Platform.isPhone ? 116 : 168)
                 .overlay(RemoteImage(url: i?.banner))
                 .background(model.tint)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            HStack(alignment: .top, spacing: Platform.isIOS ? 14 : 20) {
-                // Only the avatar rises into the banner; name and buttons sit below it.
-                Avatar(url: i?.face, size: Platform.isIOS ? 76 : 108)
-                    .overlay(Circle().strokeBorder(Theme.panel, lineWidth: Platform.isIOS ? 3 : 4))
-                    .shadow(color: Theme.shadow, radius: 14, y: 6)
-                    .padding(.top, Platform.isIOS ? -44 : -66)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
+            if Platform.isPhone {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .bottom, spacing: 12) {
+                        Avatar(url: i?.face, size: 68)
+                            .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 3))
+                            .shadow(color: Theme.shadow, radius: 12, y: 4)
+                            .padding(.top, -40)
+                        Spacer()
+                        if let i {
+                            PillButton(title: i.following ? L("已关注") : L("+ 关注"), filled: !i.following, tint: Theme.primary) {
+                                model.toggleFollow()
+                            }
+                            .fixedSize()
+                        }
+                        SpaceMoreButton(mid: model.mid)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(i?.name ?? " ")
+                                .font(.system(size: 22, weight: .black))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                            if let lv = i?.level, lv > 0 {
+                                Text(verbatim: "LV\(lv)").font(.system(size: 10, weight: .heavy))
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
+                                    .foregroundStyle(.black)
+                                    .fixedSize()
+                            }
+                            LiveBadge(uid: model.mid, large: false)
+                        }
                         if let o = i?.official {
-                            Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.blue)
-                            Text(o).lineLimit(1)
-                        } else {
-                            Text(L("UP 主"))
-                        }
-                        if let lv = i?.level, lv > 0 {
-                            Text(verbatim: "LV\(lv)").font(.system(size: 10, weight: .heavy))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
-                                .foregroundStyle(.black)
+                            HStack(spacing: 5) {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.blue)
+                                Text(o).lineLimit(2)
+                            }
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Theme.text2)
                         }
                     }
-                    .font(.system(size: 13, weight: .bold))
-                    HStack(spacing: 12) {
-                        Text(i?.name ?? " ")
-                            .font(.system(size: Platform.isIOS ? 28 : 40, weight: .black))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        LiveBadge(uid: model.mid, large: true)
-                    }
                 }
-                Spacer(minLength: 12)
-                if let i {
-                    PillButton(title: i.following ? L("已关注") : L("+ 关注"), filled: !i.following, tint: Theme.primary) {
-                        model.toggleFollow()
+                .padding(.horizontal, 4)
+            } else {
+                HStack(alignment: .top, spacing: Platform.isIOS ? 14 : 20) {
+                    // Only the avatar rises into the banner; name and buttons sit below it.
+                    Avatar(url: i?.face, size: Platform.isIOS ? 76 : 108)
+                        .overlay(Circle().strokeBorder(Theme.panel, lineWidth: Platform.isIOS ? 3 : 4))
+                        .shadow(color: Theme.shadow, radius: 14, y: 6)
+                        .padding(.top, Platform.isIOS ? -44 : -66)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            if let o = i?.official {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.blue)
+                                Text(o).lineLimit(1)
+                            } else {
+                                Text(L("UP 主"))
+                            }
+                            if let lv = i?.level, lv > 0 {
+                                Text(verbatim: "LV\(lv)").font(.system(size: 10, weight: .heavy))
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        HStack(spacing: 12) {
+                            Text(i?.name ?? " ")
+                                .font(.system(size: Platform.isIOS ? 28 : 40, weight: .black))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            LiveBadge(uid: model.mid, large: true)
+                        }
                     }
-                    .padding(.top, 8)
+                    Spacer(minLength: 12)
+                    if let i {
+                        PillButton(title: i.following ? L("已关注") : L("+ 关注"), filled: !i.following, tint: Theme.primary) {
+                            model.toggleFollow()
+                        }
+                        .padding(.top, 8)
+                    }
+                    SpaceMoreButton(mid: model.mid)
+                    .padding(.top, 11)
                 }
-                SpaceMoreButton(mid: model.mid)
-                .padding(.top, 11)
+                .padding(.leading, Platform.isIOS ? 8 : 20)
             }
-            .padding(.leading, Platform.isIOS ? 8 : 20)
 
             if let i {
                 FlowLayout(spacing: Platform.isIOS ? 20 : 28) {

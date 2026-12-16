@@ -450,10 +450,10 @@ struct iPadTabBar: View {
             }
         }
         .animation(Motion.slide, value: activeTabKey)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, Platform.isPhone ? 6 : 8)
+        .padding(.vertical, Platform.isPhone ? 3 : 5)
         .frame(maxWidth: 490)
-        .frame(height: 56)
+        .frame(height: Platform.isPhone ? 50 : 56)
         .background {
             ZStack {
                 if darkGlass {
@@ -497,7 +497,7 @@ struct iPadTabBar: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(selected ? Theme.pink : (darkGlass ? Color.white.opacity(0.78) : Theme.text2))
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: Platform.isPhone ? 44 : 46)
             .background {
                 if selected {
                     Capsule().fill(Theme.pink.opacity(0.16))
@@ -693,11 +693,11 @@ struct iPadMiniPlayerPill: View {
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(Theme.pink)
                         }
-                        .frame(width: wide ? 68 : 56, height: wide ? 38 : 34)
+                        .frame(width: wide ? 68 : (Platform.isPhone ? 48 : 56), height: wide ? 38 : (Platform.isPhone ? 30 : 34))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
                         VideoLayer(player: player.player, enablesPiP: false)
-                            .frame(width: wide ? 68 : 56, height: wide ? 38 : 34)
+                            .frame(width: wide ? 68 : (Platform.isPhone ? 48 : 56), height: wide ? 38 : (Platform.isPhone ? 30 : 34))
                             .background(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
@@ -761,8 +761,8 @@ struct iPadMiniPlayerPill: View {
             }
             .fixedSize()
         }
-        .padding(.horizontal, 12)
-        .frame(height: wide ? 58 : 54)
+        .padding(.horizontal, Platform.isPhone ? 10 : 12)
+        .frame(height: wide ? 58 : (Platform.isPhone ? 48 : 54))
         .frame(maxWidth: wide ? 700 : 500)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .bottomLeading) {
@@ -904,47 +904,51 @@ struct MyHubPage: View {
 
     private var accountHeroCard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                if app.account.loggedIn {
-                    Avatar(url: app.account.face, size: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(app.account.name ?? "").font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(app.account.isVip ? Theme.pink : Theme.text)
-                        HStack(spacing: 6) {
-                            Text(verbatim: "LV\(app.account.level)").font(.system(size: 10, weight: .heavy))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
-                                .foregroundStyle(.black)
-                            if let v = app.account.vipLabel {
-                                Text(v).font(.system(size: 10, weight: .heavy))
+            if Platform.isPhone {
+                phoneAccountHeader
+            } else {
+                HStack(spacing: 14) {
+                    if app.account.loggedIn {
+                        Avatar(url: app.account.face, size: 56)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.account.name ?? "").font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(app.account.isVip ? Theme.pink : Theme.text)
+                            HStack(spacing: 6) {
+                                Text(verbatim: "LV\(app.account.level)").font(.system(size: 10, weight: .heavy))
                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Theme.pink, in: RoundedRectangle(cornerRadius: 3))
-                                    .foregroundStyle(Theme.onPrimary)
+                                    .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
+                                    .foregroundStyle(.black)
+                                if let v = app.account.vipLabel {
+                                    Text(v).font(.system(size: 10, weight: .heavy))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Theme.pink, in: RoundedRectangle(cornerRadius: 3))
+                                        .foregroundStyle(Theme.onPrimary)
+                                }
+                                Text(Lf("硬币 %@", "\(Int(app.account.coins))")).font(.system(size: 12)).foregroundStyle(Theme.text2)
                             }
-                            Text(Lf("硬币 %@", "\(Int(app.account.coins))")).font(.system(size: 12)).foregroundStyle(Theme.text2)
                         }
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 6) {
-                        if let mid = app.account.mid {
-                            PillButton(title: L("个人空间"), filled: true, tint: Theme.primary) { app.go(.space(mid)) }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 6) {
+                            if let mid = app.account.mid {
+                                PillButton(title: L("个人空间"), filled: true, tint: Theme.primary) { app.go(.space(mid)) }
+                            }
+                            Button(L("退出登录")) { Task { await app.logout() } }
+                                .buttonStyle(.pressable)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.text3)
                         }
-                        Button(L("退出登录")) { Task { await app.logout() } }
-                            .buttonStyle(.pressable)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.text3)
+                    } else {
+                        Image(systemName: "person.crop.circle").font(.system(size: 42)).foregroundStyle(Theme.text2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L("未登录")).font(.system(size: 17, weight: .bold))
+                            Text(L("使用哔哩哔哩手机客户端扫码登录")).font(.system(size: 12.5)).foregroundStyle(Theme.text2)
+                        }
+                        Spacer(minLength: 8)
+                        PillButton(title: L("扫码登录"), filled: true, tint: Theme.primary) { app.showLogin = true }
                     }
-                } else {
-                    Image(systemName: "person.crop.circle").font(.system(size: 42)).foregroundStyle(Theme.text2)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L("未登录")).font(.system(size: 17, weight: .bold))
-                        Text(L("使用哔哩哔哩手机客户端扫码登录")).font(.system(size: 12.5)).foregroundStyle(Theme.text2)
-                    }
-                    Spacer(minLength: 8)
-                    PillButton(title: L("扫码登录"), filled: true, tint: Theme.primary) { app.showLogin = true }
                 }
+                .padding(16)
             }
-            .padding(16)
 
             Rectangle().fill(Theme.line.opacity(0.18)).frame(height: 1)
 
@@ -961,21 +965,86 @@ struct MyHubPage: View {
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    @ViewBuilder private var phoneAccountHeader: some View {
+        if app.account.loggedIn {
+            VStack(spacing: 12) {
+                Button {
+                    if let mid = app.account.mid { app.go(.space(mid)) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Avatar(url: app.account.face, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.account.name ?? "")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(app.account.isVip ? Theme.pink : Theme.text)
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(verbatim: "LV\(app.account.level)").font(.system(size: 10, weight: .heavy))
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Color(hex: 0xF0A24A), in: RoundedRectangle(cornerRadius: 3))
+                                    .foregroundStyle(.black)
+                                if let v = app.account.vipLabel {
+                                    Text(v).font(.system(size: 10, weight: .heavy))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Theme.pink, in: RoundedRectangle(cornerRadius: 3))
+                                        .foregroundStyle(Theme.onPrimary)
+                                        .lineLimit(1)
+                                }
+                                Text(Lf("硬币 %@", "\(Int(app.account.coins))"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.text2)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle").font(.system(size: 38)).foregroundStyle(Theme.text2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("未登录")).font(.system(size: 16, weight: .bold))
+                        Text(L("支持网页登录或保存二维码扫码登录")).font(.system(size: 12.5)).foregroundStyle(Theme.text2).lineLimit(2)
+                    }
+                }
+                PillButton(title: L("登录账号"), filled: true, tint: Theme.primary) { app.showLogin = true }
+            }
+            .padding(14)
+        }
+    }
+
     private var quickSettingsSection: some View {
-        let extSub = extDisplay.isExternalDirectActive ? L("已连接外接屏") : L("合盖仍可继续播放")
+        let extSub = extDisplay.isExternalDirectActive
+            ? L("已连接外接屏")
+            : (Platform.isPhone ? L("通过 USB-C 外接屏时独立输出") : L("合盖仍可继续播放"))
         let profileCount = settings.displayAudioProfiles.count
         let routeDetail = profileCount > 0 ? Lf("%@ 条规则", "\(profileCount)") : L("未配置")
 
         return VStack(alignment: .leading, spacing: 10) {
             Text(L("快捷设置")).font(.system(size: 17, weight: .bold))
             VStack(spacing: 0) {
-                toggleRow(icon: "tv.and.mediabox", color: Theme.pink, title: L("外接显示器独立视频流"), subtitle: extSub, isOn: $settings.externalDisplayNativeStream)
-                rowDivider
-                navRow(icon: "airplayaudio", color: Theme.blue, title: L("显示器音频路由"), detail: routeDetail) {
-                    app.settingsFocus = "外接显示器与后台"
-                    app.go(.settings)
+                if !Platform.isPhone {
+                    toggleRow(icon: "tv.and.mediabox", color: Theme.pink, title: L("外接显示器独立视频流"), subtitle: extSub, isOn: $settings.externalDisplayNativeStream)
+                    rowDivider
+                    navRow(icon: "airplayaudio", color: Theme.blue, title: L("显示器音频路由"), detail: routeDetail) {
+                        app.settingsFocus = "外接显示器与后台"
+                        app.go(.settings)
+                    }
+                    rowDivider
+                } else {
+                    navRow(icon: "square.grid.2x2", color: Theme.pink, title: L("首页视频布局"), detail: settings.phoneFeedLayout.label) {
+                        settings.phoneFeedLayout = settings.phoneFeedLayout == .twoColumn ? .singleColumn : .twoColumn
+                    }
+                    rowDivider
                 }
-                rowDivider
                 toggleRow(icon: "sparkles", color: Color(hex: 0xF0A24A), title: L("画质增强（超分辨率）"), subtitle: nil, isOn: $settings.superResolution)
                 rowDivider
                 toggleRow(icon: "speaker.wave.2.fill", color: Color(hex: 0x4CC38A), title: L("响度均衡"), subtitle: nil, isOn: $settings.audioLoudness)

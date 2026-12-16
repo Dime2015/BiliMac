@@ -127,10 +127,12 @@ private struct InteractiveTimelineLayer: View {
                 let shown = controller.interactions.filter { visible($0, at: t) }
                 ZStack {
                     ForEach(shown) { item in
-                        InteractiveCard(item: item, controller: controller,
+                        let compactInline = Platform.isPhone && rect.height < 280
+                        InteractiveCard(item: item, controller: controller, compactWidth: compactInline,
                                         onAnswer: { keepUntil[item.id] = max(t, item.time + item.duration) + 5 },
                                         onClose: { dismissed.insert(item.id) })
                             .fixedSize()
+                            .scaleEffect(compactInline ? 0.86 : 1)
                             .modifier(Place(rect: rect, x: item.x ?? 0.9, y: item.y ?? 0.8))
                             .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }
@@ -159,8 +161,13 @@ private struct InteractiveTimelineLayer: View {
         let y: Double
         @State private var size: CGSize = CGSize(width: 260, height: 160)
         func body(content: Content) -> some View {
-            let cx = min(max(rect.minX + rect.width * x, rect.minX + size.width / 2 + 12), rect.maxX - size.width / 2 - 12)
-            let cy = min(max(rect.minY + rect.height * y, rect.minY + size.height / 2 + 12), rect.maxY - size.height / 2 - 76)
+            let minX = rect.minX + size.width / 2 + 10
+            let maxX = rect.maxX - size.width / 2 - 10
+            let cx = minX <= maxX ? min(max(rect.minX + rect.width * x, minX), maxX) : rect.midX
+            let bottomMargin: CGFloat = rect.height < 280 ? 12 : 76
+            let minY = rect.minY + size.height / 2 + 8
+            let maxY = rect.maxY - size.height / 2 - bottomMargin
+            let cy = minY <= maxY ? min(max(rect.minY + rect.height * y, minY), maxY) : rect.midY
             content
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                 .position(x: cx, y: cy)
@@ -171,6 +178,7 @@ private struct InteractiveTimelineLayer: View {
 private struct InteractiveCard: View {
     let item: InteractiveDm
     @ObservedObject var controller: PlayerController
+    var compactWidth = false
     let onAnswer: () -> Void
     let onClose: () -> Void
     @State private var local: InteractiveDm?
@@ -202,8 +210,8 @@ private struct InteractiveCard: View {
                 }
             }
         }
-        .padding(14)
-        .frame(width: 260, alignment: .leading)
+        .padding(compactWidth ? 10 : 14)
+        .frame(width: compactWidth ? 210 : 260, alignment: .leading)
         .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.12)))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
@@ -217,8 +225,8 @@ private struct InteractiveCard: View {
             Text(title).font(.system(size: 14, weight: .bold)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.5))
-                    .frame(width: 18, height: 18).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.system(size: Platform.isIOS ? 11 : 10, weight: .bold)).foregroundStyle(.white.opacity(0.65))
+                    .frame(width: Platform.isIOS ? 28 : 18, height: Platform.isIOS ? 28 : 18).contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
             .help(L("关闭这张卡片"))
@@ -247,7 +255,7 @@ private struct InteractiveCard: View {
                 }
                 .padding(.horizontal, 10)
             }
-            .frame(height: 30)
+            .frame(height: Platform.isIOS ? 34 : 30)
             .opacity(!answered && o.writeIn ? 0.45 : 1)
             .contentShape(Rectangle())
         }

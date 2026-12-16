@@ -246,6 +246,21 @@ struct TopPullGestureInstaller: UIViewRepresentable {
 
             switch parent.contextKind {
             case .detailPage:
+                if Platform.isPhone {
+                    // On iPhone, only claim the top grabber band full-width so player left/right flanks stay free for brightness/volume.
+                    if localPt.y <= 32 {
+                        return true
+                    }
+                    if parent.playerRectInAnchor.width > 10 && parent.playerRectInAnchor.contains(localPt) {
+                        let relX = (localPt.x - parent.playerRectInAnchor.minX) / max(parent.playerRectInAnchor.width, 1)
+                        let relY = (localPt.y - parent.playerRectInAnchor.minY) / max(parent.playerRectInAnchor.height, 1)
+                        return relX >= 0.28 && relX <= 0.72 && relY <= 0.62
+                    }
+                    if hasScrollView && localPt.y <= 220 {
+                        return true
+                    }
+                    return false
+                }
                 // Full-width generous top band covering grabber bar + player top + right-column tab bar (`相关推荐 | 评论 | 选集`).
                 if localPt.y <= 128 {
                     return true
@@ -263,6 +278,14 @@ struct TopPullGestureInstaller: UIViewRepresentable {
                 return false
 
             case .fullscreenPlayer:
+                if Platform.isPhone {
+                    // Keep outer brightness/volume flanks free in iPhone landscape fullscreen.
+                    let relX = localPt.x / w
+                    if relX >= 0.28 && relX <= 0.72 && localPt.y <= h * 0.56 {
+                        return true
+                    }
+                    return false
+                }
                 // Full-width top band (safely clear of system bezel above y < 14 in window space) + center upper half.
                 if localPt.y <= max(136, h * 0.28) {
                     return true
@@ -306,8 +329,14 @@ struct TopPullGestureInstaller: UIViewRepresentable {
             }
 
             let winPt = touch.location(in: win)
-            if winPt.x < 24 { return false } // Reserve left edge for iPadEdgeBackOverlay.
-            if parent.contextKind == .fullscreenPlayer && winPt.y < 14 { return false } // Reserve top edge for iPadOS Control Center / multitasking.
+            let safe = win.safeAreaInsets
+            let leftGuard = Platform.isPhone ? max(24, safe.left + 8) : 24
+            if winPt.x < leftGuard { return false } // Reserve left edge for edge-back / landscape Dynamic Island.
+            if Platform.isPhone {
+                if winPt.y < max(14, safe.top + 4) { return false } // Reserve Dynamic Island & Notification/Control Center zone.
+            } else if parent.contextKind == .fullscreenPlayer && winPt.y < 14 {
+                return false // Reserve top edge for iPadOS Control Center / multitasking.
+            }
 
             if isExcludedTouchView(touch.view) || TopPullExclusionRegistry.shared.contains(windowPoint: winPt, in: win) {
                 return false
@@ -422,7 +451,7 @@ struct TopPullHintPill: View {
             .background(crossed ? Theme.pink : .black.opacity(0.72), in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(crossed ? 0 : 0.16), lineWidth: 1))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-            .padding(.top, 26)
+            .padding(.top, Platform.isPhone ? 12 : 26)
             .transition(.opacity.combined(with: .scale(scale: 0.92)))
             .allowsHitTesting(false)
         }

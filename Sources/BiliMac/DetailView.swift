@@ -609,8 +609,9 @@ struct VideoScreen: View {
     /// ✕ and minimise leave every video page for the page they were opened from; back (only when the page
     /// before is a video) closes this one and returns to that video.
     private func backBar(containerHeight: CGFloat) -> some View {
-        HStack(spacing: 6) {
-            ChromeIcon(icon: "xmark", help: L("关闭播放器")) {
+        let phone = Platform.isPhone
+        return HStack(spacing: phone ? 2 : 6) {
+            ChromeIcon(icon: "xmark", help: L("关闭播放器"), barCompact: phone) {
                 #if os(iOS)
                 HeroTransitionCoordinator.shared.closeWithHero(bvid: model.card.bvid, returnRoute: app.returnRouteFromVideo) {
                     app.leaveVideos(animated: false)
@@ -622,19 +623,19 @@ struct VideoScreen: View {
                 #endif
             }
             if app.backIsVideo {
-                ChromeIcon(icon: "chevron.left", help: L("回到上一个视频")) {
+                ChromeIcon(icon: "chevron.left", help: L("回到上一个视频"), barCompact: phone) {
                     app.goBack()
                     model.close()
                 }
             }
-            ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放")) {
+            ChromeIcon(icon: "chevron.down", help: L("缩到底栏继续播放"), barCompact: phone) {
                 #if os(iOS)
                 commitMinimize(height: containerHeight)
                 #else
                 app.leaveVideos()
                 #endif
             }
-            if let p = model.detail?.partition, !p.isEmpty {
+            if !phone, let p = model.detail?.partition, !p.isEmpty {
                 Text(p).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
         }
@@ -675,11 +676,15 @@ private struct VideoInfo: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text2)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                actionBar(d: d)
-                    .padding(.vertical, 2)
+            if Platform.isPhone {
+                phoneActionRow(d: d)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    actionBar(d: d)
+                        .padding(.vertical, 2)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             if !d.desc.isEmpty && d.desc != "-" {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(d.desc)
@@ -690,7 +695,10 @@ private struct VideoInfo: View {
                         .textSelection(.enabled)
                     if d.desc.count > 90 || d.desc.filter({ $0 == "\n" }).count > 2 {
                         Button(expanded ? L("收起") : L("展开")) { expanded.toggle() }
-                            .buttonStyle(.pressable).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+                            .buttonStyle(.pressable)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                            .frame(minHeight: Platform.isIOS ? 32 : 20, alignment: .leading)
                     }
                 }
                 .frame(maxWidth: 820, alignment: .leading)
@@ -706,6 +714,110 @@ private struct VideoInfo: View {
                 .frame(maxWidth: 820, alignment: .leading)
             }
         }
+    }
+
+    private func phoneActionRow(d: VideoDetail) -> some View {
+        HStack(spacing: 4) {
+            phoneActionTile(
+                icon: actions.relation.like ? "hand.thumbsup.fill" : "hand.thumbsup",
+                label: formatCount(d.stat.like),
+                active: actions.relation.like
+            ) { actions.toggleLike() }
+
+            phoneActionTile(
+                icon: "bitcoinsign.circle",
+                label: actions.relation.coin > 0 ? "\(actions.relation.coin)币" : formatCount(d.stat.coin),
+                active: actions.relation.coin > 0
+            ) {
+                if app.account.loggedIn { showCoin = true } else { app.showLogin = true }
+            }
+            .floatingPanel(id: "coin-detail", isPresented: $showCoin, placement: .below(.leading), phoneSheet: true) {
+                CoinPopover(actions: actions) { showCoin = false }
+            }
+
+            phoneActionTile(
+                icon: actions.relation.favorite ? "star.fill" : "star",
+                label: formatCount(d.stat.favorite),
+                active: actions.relation.favorite
+            ) {
+                if app.account.loggedIn { showFav = true } else { app.showLogin = true }
+            }
+            .floatingPanel(id: "fav-detail", isPresented: $showFav, placement: .below(.leading), phoneSheet: true) {
+                FavPopover(actions: actions) { showFav = false }
+            }
+
+            if model.episode == nil {
+                phoneActionTile(icon: "arrow.down.to.line", label: L("缓存"), active: false) {
+                    showDownload = true
+                }
+                .floatingPanel(id: "download-detail", isPresented: $showDownload, placement: .below(.leading), phoneSheet: true) {
+                    let page = model.page ?? d.pages.first { $0.cid == d.cid }
+                    let multi = d.pages.count > 1
+                    DownloadPanel(bvid: d.bvid, cid: page?.cid ?? d.cid,
+                                  title: multi ? "\(d.title) - P\(page?.page ?? 1) \(page?.part ?? "")" : d.title,
+                                  owner: d.ownerName, cover: d.cover,
+                                  duration: page?.duration ?? d.duration) { showDownload = false }
+                }
+            } else {
+                phoneActionTile(icon: "text.badge.plus", label: L("稍后看"), active: false) {
+                    actions.watchLater()
+                }
+            }
+
+            Menu {
+                if model.episode == nil {
+                    Button { actions.watchLater() } label: { Label(L("稍后再看"), systemImage: "text.badge.plus") }
+                }
+                #if os(iOS)
+                if extDisplay.hasPhysicalExternalScreen || extDisplay.isExternalDirectActive || extDisplay.hasExternalDisplayHardwareSignal {
+                    Button {
+                        extDisplay.send(.userResumedExternalOutput)
+                        extDisplay.send(.userRequestedCinemaRemote)
+                    } label: {
+                        Label(extDisplay.isExternalDirectActive ? L("打开外接遥控台") : L("投屏到外接显示器"), systemImage: "tv.and.mediabox")
+                    }
+                }
+                #endif
+                Button { app.copyLink(model.card) } label: { Label(L("复制链接"), systemImage: "link") }
+                Button { Platform.openURL(model.card.url) } label: { Label(L("在浏览器中打开"), systemImage: "safari") }
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.text2)
+                        .frame(height: 22)
+                    Text(L("更多"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+            }
+        }
+        .padding(.vertical, 4)
+        .background(Theme.text.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func phoneActionTile(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(active ? Theme.pink : Theme.text2)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(height: 22)
+                Text(label)
+                    .font(.system(size: 11, weight: active ? .bold : .medium))
+                    .foregroundStyle(active ? Theme.pink : Theme.text2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
     }
 
     @ViewBuilder private func actionBar(d: VideoDetail) -> some View {
@@ -766,7 +878,7 @@ private struct VideoInfo: View {
                 }
             }
             #endif
-            RoundOutlineButton(icon: "link", label: L("复制链接（右键：在浏览器中打开）")) { app.copyLink(model.card) }
+            RoundOutlineButton(icon: "link", label: Platform.isIOS ? L("复制链接") : L("复制链接（右键：在浏览器中打开）")) { app.copyLink(model.card) }
                 .contextMenu { Button(L("在浏览器中打开")) { Platform.openURL(model.card.url) } }
         }
     }

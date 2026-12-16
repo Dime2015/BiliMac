@@ -39,11 +39,13 @@
 		2C90AD910E06C79C9FD646F9 /* UpNextDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ADDC46466E013BFC7891FFB /* UpNextDock.swift */; };
 		2D45FFD714030CADB6B12666 /* SuperRes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8033BD089B17F8129A64B5D5 /* SuperRes.swift */; };
 		2FA7BFD94F476BCBC1443D2C /* Messages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CC263F562F8F7999799F32 /* Messages.swift */; };
+		33DB10457B94433F3C9E4941 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8A3F23F6F83FC415E5183E91 /* WebKit.framework */; };
 		342E4A460CC1D56D4B4EAAEA /* Space.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4D9875FB495E2FCE5D193B1 /* Space.swift */; };
 		375FC67F1ADF18BBF54926D0 /* BiliAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C7044B5AF3D392BFD7A56BB /* BiliAPI.swift */; };
 		3761CEBD79F936517E02D05C /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC826CE1A2C9B9B83BEC7280 /* DetailView.swift */; };
 		38EB057FE463B202142B0FBC /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D22DD3A727BFFF0716C24F7 /* Platform.swift */; };
 		3948BC8DCB222CF84FB94A2C /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B03499F07BCBB1E6DE0DD16 /* CoreImage.framework */; };
+		3A63E90069FFC94E0282B6D5 /* iOSWebLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBCFB2475384CDF0414334E9 /* iOSWebLogin.swift */; };
 		3FAF0A531585483EEB2437BA /* Download.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416ECC6CC00E182B9D071375 /* Download.swift */; };
 		41FA7B2AAD055856B43E251E /* Regions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5302F1EBDBB5B674FB0DFAF /* Regions.swift */; };
 		4274F3B83DFBA2494C83310E /* Floating.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7EE9D2E90F31B3D11D4A29 /* Floating.swift */; };
@@ -127,6 +129,7 @@
 		DB2341B6B9DBDBBB4EDA2009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 23EB160854195DCF79396B52 /* Assets.xcassets */; };
 		DB413DDD835AD3A65E22E291 /* Danmaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F71A96BCA0EA401A89D10C4 /* Danmaku.swift */; };
 		DCA0E6350C8E69FA91B71B5D /* HangRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26E02DDAE60F416A5259CB8D /* HangRecorder.swift */; };
+		DCF57E412E50854BDB6E98A6 /* iOSWebLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBCFB2475384CDF0414334E9 /* iOSWebLogin.swift */; };
 		DD2873238B323F1849CA8BE3 /* DanmakuPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40581792A106E9D549C84C69 /* DanmakuPanel.swift */; };
 		DD38A9797662CD6130EB956B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 635AA08A9A56DBA654D4B26E /* Models.swift */; };
 		DD654B5EBD97376455F9DD17 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC50EA1D571C411946B49344 /* Settings.swift */; };
@@ -202,6 +205,7 @@
 		7ADDC46466E013BFC7891FFB /* UpNextDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextDock.swift; sourceTree = "<group>"; };
 		8033BD089B17F8129A64B5D5 /* SuperRes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperRes.swift; sourceTree = "<group>"; };
 		8A10346C63A7F60DE200F877 /* KeepAwake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepAwake.swift; sourceTree = "<group>"; };
+		8A3F23F6F83FC415E5183E91 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		8CFBBD18AD41A3CF88086B7D /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		9ED88064B0D1D57A7FB4601A /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		9F2417005243FB4C5D1293B1 /* Bangumi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bangumi.swift; sourceTree = "<group>"; };
@@ -213,6 +217,7 @@
 		B6B61CDEA5094CAC0400B528 /* AppearanceSwitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSwitch.swift; sourceTree = "<group>"; };
 		BA83DA739FE195AC97FB2290 /* DownloadViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadViews.swift; sourceTree = "<group>"; };
 		BA925BA444F809274835D76F /* PersonMask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonMask.swift; sourceTree = "<group>"; };
+		BBCFB2475384CDF0414334E9 /* iOSWebLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSWebLogin.swift; sourceTree = "<group>"; };
 		BC826CE1A2C9B9B83BEC7280 /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
 		BD6066C220DB3D03F78A87F7 /* BiliMac-iPad.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "BiliMac-iPad.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF4418220CF3097048E185A0 /* Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Live.swift; sourceTree = "<group>"; };
@@ -249,6 +254,7 @@
 				B622A6D6ED8D3A524C0365D5 /* QuartzCore.framework in Frameworks */,
 				3948BC8DCB222CF84FB94A2C /* CoreImage.framework in Frameworks */,
 				13D08B76D83BF33E65ABB95F /* Network.framework in Frameworks */,
+				33DB10457B94433F3C9E4941 /* WebKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -347,6 +353,7 @@
 				2FC4E7E55B62EE7139C3D56F /* QuartzCore.framework */,
 				4A57142B6A81199DB029A5FB /* VideoToolbox.framework */,
 				5D16B95A177425B3BC8411A6 /* Vision.framework */,
+				8A3F23F6F83FC415E5183E91 /* WebKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -399,6 +406,7 @@
 				A81578A50CF77D17DAFF4835 /* iOSPiPAndNowPlaying.swift */,
 				D10BCEB191AE32342890E86A /* iOSTopPullDismiss.swift */,
 				A2A799F6FF4E2B2EC56CEA93 /* iOSVolumeControl.swift */,
+				BBCFB2475384CDF0414334E9 /* iOSWebLogin.swift */,
 				6657B088FDBD69E2D091C668 /* iPadNavigation.swift */,
 				8A10346C63A7F60DE200F877 /* KeepAwake.swift */,
 				354C714C9339A8BDDAF3FFE8 /* LinePicker.swift */,
@@ -602,6 +610,7 @@
 				581EC9A3653BCB8721EBF186 /* iOSPiPAndNowPlaying.swift in Sources */,
 				6C605F61ED8C272B1367F996 /* iOSTopPullDismiss.swift in Sources */,
 				C9ECA1C55A41E6C43BFD745F /* iOSVolumeControl.swift in Sources */,
+				DCF57E412E50854BDB6E98A6 /* iOSWebLogin.swift in Sources */,
 				238DA335170DA73490847E52 /* iPadNavigation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -666,6 +675,7 @@
 				7AC53AEE4D274DB7CE9A4AD9 /* iOSPiPAndNowPlaying.swift in Sources */,
 				575DF8DB2A1C4EAEEF9ED3C4 /* iOSTopPullDismiss.swift in Sources */,
 				1655BEF0CCF3DBE1901F76D8 /* iOSVolumeControl.swift in Sources */,
+				3A63E90069FFC94E0282B6D5 /* iOSWebLogin.swift in Sources */,
 				EC54FECC39F27BCE191FEC8B /* iPadNavigation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -679,7 +689,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -691,7 +701,7 @@
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -872,7 +882,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -884,7 +894,7 @@
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};

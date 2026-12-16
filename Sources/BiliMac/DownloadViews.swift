@@ -32,7 +32,7 @@ struct DownloadPanel: View {
     private static let codecOrder = ["AVC", "HEVC", "AV1"]
 
     var body: some View {
-        MenuSurface(width: 430) {
+        MenuSurface(width: Platform.isPhone ? nil : 430) {
             MenuHeader(text: L("下载"))
             if let info {
                 form(info)
@@ -227,7 +227,7 @@ struct DownloadPanel: View {
                                 .font(.system(size: 11.5)).foregroundStyle(Theme.text3)
                         }
                     }
-                    .padding(.horizontal, 6).frame(height: 27)
+                    .padding(.horizontal, 6).frame(height: Platform.isIOS ? 38 : 27)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
@@ -246,9 +246,13 @@ struct DownloadPanel: View {
     }
 
     private func audioFormatHint(_ i: PlayInfo) -> String {
+        #if os(iOS)
+        return L("原始音轨 · 不重新编码")
+        #else
         if mp3 == nil { return L("MP3 需要 brew install lame") }
         if audioFormat == .mp3 { return Lf("%@ kbps · 兼容性最好 · 略有损失", "\(MP3Encoder.bitrate)") }
         return L("原始音轨 · 不重新编码")
+        #endif
     }
 
     private func start(_ i: PlayInfo) {
@@ -277,24 +281,30 @@ private struct MiniSegment<Value: Hashable>: View {
     var disabled: Set<Value> = []
 
     var body: some View {
-        HStack(spacing: 2) {
+        let strip = HStack(spacing: 2) {
             ForEach(options, id: \.0) { v, t in
                 let on = v == selection
                 Button { selection = v } label: {
                     Text(t).font(.system(size: 12.5, weight: on ? .bold : .medium))
                         .foregroundStyle(on ? Theme.onPrimary : Theme.text2)
-                        .padding(.horizontal, 10).frame(height: 26)
-                        .background(on ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, 10).frame(height: Platform.isIOS ? 34 : 26)
+                        .background(on ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
                 .disabled(disabled.contains(v))
                 .opacity(disabled.contains(v) ? 0.4 : 1)
+                .fixedSize()
             }
         }
         .padding(2)
-        .background(Theme.chip, in: RoundedRectangle(cornerRadius: 7))
-        .fixedSize()
+        .background(Theme.chip, in: RoundedRectangle(cornerRadius: 8))
+
+        if Platform.isPhone {
+            ScrollView(.horizontal, showsIndicators: false) { strip }
+        } else {
+            strip.fixedSize()
+        }
     }
 }
 
@@ -308,12 +318,14 @@ struct DownloadsPage: View {
         MainPanel(tint: Theme.tint(hex: 0x23413A, light: 0xDCEEE8)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L("我的")).font(.system(size: 13, weight: .bold))
-                        Text(L("下载")).font(.system(size: 48, weight: .black))
+                    VStack(alignment: .leading, spacing: Platform.isPhone ? 6 : 8) {
+                        if !Platform.isPhone {
+                            Text(L("我的")).font(.system(size: 13, weight: .bold))
+                        }
+                        Text(L("下载")).font(.system(size: Platform.isPhone ? 24 : 48, weight: .black))
                         HStack(spacing: 10) {
-                            Text(Platform.isIOS ? L("保存在「文件 › 我的 iPad › BiliMac」") : Lf("保存到 %@", (settings.downloadFolder.path as NSString).abbreviatingWithTildeInPath))
-                                .lineLimit(1).truncationMode(.middle)
+                            Text(Platform.isIOS ? Lf("保存在「文件 › 我的 %@ › BiliMac」", Platform.deviceDisplayName) : Lf("保存到 %@", (settings.downloadFolder.path as NSString).abbreviatingWithTildeInPath))
+                                .lineLimit(2)
                             Spacer()
                             #if os(macOS)
                             PillButton(title: L("打开文件夹"), icon: "folder") { Platform.openURL(settings.downloadFolder) }
@@ -321,12 +333,13 @@ struct DownloadsPage: View {
                             #endif
                             if center.tasks.contains(where: { !$0.isActive }) {
                                 PillButton(title: L("清除已结束")) { center.clearFinished() }
+                                    .fixedSize()
                             }
                         }
-                        .font(.system(size: 13.5))
+                        .font(.system(size: Platform.isPhone ? 12.5 : 13.5))
                         .foregroundStyle(Theme.text2)
                     }
-                    .padding(.top, 18)
+                    .padding(.top, Platform.isPhone ? 8 : 18)
                     .padding(.bottom, 6)
                     if center.tasks.isEmpty {
                         VStack(spacing: 10) {
@@ -339,7 +352,7 @@ struct DownloadsPage: View {
                         ForEach(center.tasks) { t in DownloadRow(task: t) }
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Platform.isPhone ? 12 : 24)
                 .padding(.bottom, 28)
             }
         }
@@ -351,13 +364,13 @@ private struct DownloadRow: View {
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Platform.isPhone ? 10 : 14) {
             RemoteImage(url: task.job.cover)
-                .frame(width: 128, height: 72)
+                .frame(width: Platform.isPhone ? 104 : 128, height: Platform.isPhone ? 59 : 72)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(task.job.title).font(.system(size: 14, weight: .bold)).lineLimit(2)
-                Text(verbatim: "\(task.job.owner) · \(task.job.summary)").font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.job.title).font(.system(size: Platform.isPhone ? 13.5 : 14, weight: .bold)).lineLimit(2)
+                Text(verbatim: "\(task.job.owner) · \(task.job.summary)").font(.system(size: 11.5)).foregroundStyle(Theme.text3).lineLimit(1)
                 status
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -365,6 +378,10 @@ private struct DownloadRow: View {
         }
         .padding(10)
         .background(hover ? Theme.raised : Theme.chip.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            AppModel.shared.open(VideoCard(bvid: task.job.bvid, title: task.job.title, cover: task.job.cover, owner: task.job.owner))
+        }
         .onHover { hover = $0 }
         .contextMenu {
             if case .done(let url) = task.state {
@@ -456,8 +473,9 @@ private struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 13, weight: .bold))
-                .frame(width: 32, height: 32)
+                .frame(width: Platform.isIOS ? 38 : 32, height: Platform.isIOS ? 38 : 32)
                 .background(hover ? Theme.menuHover : Theme.chip, in: Circle())
+                .touchHitTarget(44)
         }
         .buttonStyle(.pressable)
         .onHover { hover = $0 }

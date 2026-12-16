@@ -20,11 +20,12 @@ struct DanmakuSettingsButton: View {
                 .frame(width: inPlayer ? 32 : 24, height: inPlayer ? 32 : 24)
                 .background(Theme.text.opacity(inPlayer && hover ? 0.16 : 0), in: Circle())
                 .contentShape(Circle())
+                .touchHitTarget(44)
         }
         .buttonStyle(.pressable)
         .onHover { hover = $0 }
         .help(L("弹幕设置与屏蔽"))
-        .floatingPanel(id: "danmaku-settings", isPresented: $open, placement: .above(.center)) {
+        .floatingPanel(id: "danmaku-settings", isPresented: $open, placement: .above(.center), phoneSheet: true) {
             // Panels draw at the window root, outside the player's forced-dark environment.
             if inPlayer { DanmakuPanel().environment(\.colorScheme, .dark) } else { DanmakuPanel() }
         }
@@ -35,7 +36,7 @@ struct DanmakuPanel: View {
     @ObservedObject private var s = AppSettings.shared
 
     var body: some View {
-        MenuSurface(width: 360) {
+        MenuSurface(width: Platform.isPhone ? nil : 360) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text(L("弹幕")).font(.system(size: 15, weight: .bold))
@@ -84,7 +85,7 @@ struct DanmakuPanel: View {
                 .lineLimit(1).minimumScaleFactor(0.85).frame(width: 88, alignment: .leading)
             ThinSlider(value: Binding(get: { (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound) },
                                       set: { value.wrappedValue = range.lowerBound + $0 * (range.upperBound - range.lowerBound) }))
-                .frame(height: 16)
+                .frame(height: Platform.isIOS ? 32 : 16)
             Text(format(value.wrappedValue)).font(Theme.mono).foregroundStyle(Theme.text2).frame(width: 40, alignment: .trailing)
         }
     }
@@ -109,11 +110,11 @@ struct DanmakuFilterEditor: View {
             HStack(spacing: 12) {
                 Text(L("屏蔽等级")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text2)
                     .lineLimit(1).minimumScaleFactor(0.85)
-                    .frame(width: compact ? 88 : nil, alignment: .leading)
-                if !compact { Spacer() }
+                    .frame(width: (compact || Platform.isPhone) ? 80 : nil, alignment: .leading)
+                if !compact && !Platform.isPhone { Spacer() }
                 ThinSlider(value: Binding(get: { Double(s.danmakuLevel) / 10 },
                                           set: { s.danmakuLevel = Int(($0 * 10).rounded()) }))
-                    .frame(width: compact ? nil : 200, height: 16)
+                    .frame(width: (compact || Platform.isPhone) ? nil : 200, height: Platform.isIOS ? 32 : 16)
                 Text(s.danmakuLevel == 0 ? L("关闭") : "Lv\(s.danmakuLevel)")
                     .font(Theme.mono).foregroundStyle(s.danmakuLevel == 0 ? Theme.text3 : Theme.pink)
                     .frame(width: 40, alignment: .trailing)
@@ -140,18 +141,26 @@ struct DanmakuFilterEditor: View {
                     .foregroundStyle(draft.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.text3 : Theme.text)
             }
             .padding(.horizontal, 12)
-            .frame(height: 34)
+            .frame(height: Platform.isIOS ? 42 : 34)
             .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             if !s.danmakuBlocklist.isEmpty {
-                ScrollView {
+                if Platform.isPhone {
                     VStack(spacing: 2) {
                         ForEach(Array(s.danmakuBlocklist.enumerated()), id: \.element) { _, rule in
                             RuleRow(rule: rule) { s.danmakuBlocklist.removeAll { $0 == rule } }
                         }
                     }
+                } else {
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(Array(s.danmakuBlocklist.enumerated()), id: \.element) { _, rule in
+                                RuleRow(rule: rule) { s.danmakuBlocklist.removeAll { $0 == rule } }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: compact ? 150 : 240)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxHeight: compact ? 150 : 240)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -164,7 +173,7 @@ struct DanmakuFilterEditor: View {
                 Text(title).font(.system(size: 11.5, weight: .medium))
             }
             .foregroundStyle(blocked.wrappedValue ? Theme.pink : Theme.text)
-            .frame(maxWidth: compact ? .infinity : 72)
+            .frame(maxWidth: (compact || Platform.isPhone) ? .infinity : 72)
             .frame(height: 50)
             .background(blocked.wrappedValue ? Theme.pink.opacity(0.16) : Theme.text.opacity(0.07),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -213,15 +222,15 @@ private struct RuleRow: View {
             Text(label).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
             Button(action: remove) {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.text2)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.system(size: Platform.isIOS ? 12 : 10, weight: .bold)).foregroundStyle(Theme.text2)
+                    .frame(width: Platform.isIOS ? 36 : 22, height: Platform.isIOS ? 36 : 22).contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .opacity(hover ? 1 : 0.35)
+            .opacity(Platform.isIOS || hover ? 1 : 0.35)
             .help(L("删除"))
         }
         .padding(.horizontal, 8)
-        .frame(height: 30)
+        .frame(height: Platform.isIOS ? 42 : 30)
         .background(hover ? Theme.text.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .onHover { hover = $0 }
     }
@@ -254,12 +263,13 @@ struct DanmakuSendButton: View {
                 .frame(width: 32, height: 32)
                 .background(Theme.text.opacity(hover ? 0.16 : 0), in: Circle())
                 .contentShape(Circle())
+                .touchHitTarget(44)
         }
         .buttonStyle(.pressable)
         .onHover { hover = $0 }
         .help(L("发弹幕 ⏎"))
         .onReceive(Self.requests) { _ in open = true }
-        .floatingPanel(id: "danmaku-send-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center)) {
+        .floatingPanel(id: "danmaku-send-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center), phoneSheet: true) {
             DanmakuComposer(controller: controller) { open = false }.environment(\.colorScheme, .dark)
         }
     }
@@ -279,7 +289,7 @@ struct DanmakuComposer: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        MenuSurface(width: 380) {
+        MenuSurface(width: Platform.isPhone ? nil : 380) {
             VStack(alignment: .leading, spacing: 12) {
                 if !app.account.loggedIn {
                     Text(L("登录后才能发弹幕")).font(.system(size: 13, weight: .semibold))
@@ -288,23 +298,23 @@ struct DanmakuComposer: View {
                     HStack(spacing: 8) {
                         TextField(L("发个友善的弹幕见证当下"), text: $text)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 13.5))
+                            .font(.system(size: Platform.isIOS ? 14.5 : 13.5))
                             .focused($focused)
                             .onSubmit { send() }
                             #if os(macOS)
                             .onExitCommand { done() }
                             #endif
                             .onChange(of: text) { _, t in if t.count > 100 { text = String(t.prefix(100)) } }
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+                            .padding(.horizontal, 12)
+                            .frame(height: Platform.isIOS ? 40 : 32)
+                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                         Button { send() } label: {
                             Group {
-                                if sending { ProgressView().controlSize(.small) } else { Text(L("发送")).font(.system(size: 12.5, weight: .bold)) }
+                                if sending { ProgressView().controlSize(.small) } else { Text(L("发送")).font(.system(size: 13.5, weight: .bold)) }
                             }
                             .foregroundStyle(.black)
-                            .frame(width: 54, height: 32)
-                            .background(Theme.pink.opacity(trimmed.isEmpty ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 7))
+                            .frame(width: Platform.isIOS ? 60 : 54, height: Platform.isIOS ? 40 : 32)
+                            .background(Theme.pink.opacity(trimmed.isEmpty ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.pressable)
                         .disabled(trimmed.isEmpty || sending)
@@ -316,13 +326,13 @@ struct DanmakuComposer: View {
                         Spacer(minLength: 0)
                         Text(verbatim: "\(text.count)/100").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text3)
                     }
-                    HStack(spacing: 7) {
+                    HStack(spacing: Platform.isIOS ? 8 : 7) {
                         ForEach(Self.colors, id: \.self) { c in
                             Button { color = c } label: {
                                 Circle().fill(Color(hex: UInt32(c)))
-                                    .frame(width: 20, height: 20)
-                                    .overlay(Circle().strokeBorder(.white.opacity(color == c ? 0.95 : 0.2), lineWidth: color == c ? 2 : 1))
-                                    .padding(2)
+                                    .frame(width: Platform.isIOS ? 24 : 20, height: Platform.isIOS ? 24 : 20)
+                                    .overlay(Circle().strokeBorder(.white.opacity(color == c ? 0.95 : 0.2), lineWidth: color == c ? 2.5 : 1))
+                                    .padding(Platform.isIOS ? 4 : 2)
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.pressable)

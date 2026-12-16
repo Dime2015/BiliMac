@@ -493,20 +493,35 @@ struct MessagesPage: View {
 
     var body: some View {
         MainPanel {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline, spacing: 18) {
-                    Text(L("消息")).font(.system(size: 30, weight: .black))
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        SlidingChips(options: [
-                            (MessageCenter.Tab.chat, label(L("聊天"), center.unread.chat + center.unread.system)),
-                            (.reply, label(L("回复我的"), center.unread.reply)),
-                            (.at, label(L("@我的"), center.unread.at)),
-                            (.like, label(L("收到的赞"), center.unread.like)),
-                        ], selection: $center.tab)
+            VStack(alignment: .leading, spacing: Platform.isPhone ? 10 : 16) {
+                if Platform.isPhone {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L("消息")).font(.system(size: 24, weight: .black))
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SlidingChips(options: [
+                                (MessageCenter.Tab.chat, label(L("聊天"), center.unread.chat + center.unread.system)),
+                                (.reply, label(L("回复我的"), center.unread.reply)),
+                                (.at, label(L("@我的"), center.unread.at)),
+                                (.like, label(L("收到的赞"), center.unread.like)),
+                            ], selection: $center.tab)
+                        }
                     }
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, 12)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                        Text(L("消息")).font(.system(size: 30, weight: .black))
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SlidingChips(options: [
+                                (MessageCenter.Tab.chat, label(L("聊天"), center.unread.chat + center.unread.system)),
+                                (.reply, label(L("回复我的"), center.unread.reply)),
+                                (.at, label(L("@我的"), center.unread.at)),
+                                (.like, label(L("收到的赞"), center.unread.like)),
+                            ], selection: $center.tab)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Platform.isIOS ? 16 : 24)
                 }
-                .padding(.horizontal, Platform.isIOS ? 16 : 24)
                 switch center.tab {
                 case .chat: ChatSplit()
                 default: FeedList(tab: center.tab).id(center.tab)
@@ -712,7 +727,7 @@ private struct ConversationView: View {
                     .buttonStyle(.pressable)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Platform.isPhone ? 12 : 20)
             .padding(.vertical, 12)
             Rectangle().fill(Theme.line.opacity(0.35)).frame(height: 1)
 
@@ -738,10 +753,11 @@ private struct ConversationView: View {
                     if loading { ProgressView().controlSize(.small).padding(30) }
                     if let error { Text(error).font(.system(size: 12)).foregroundStyle(Theme.text3).padding(20) }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Platform.isPhone ? 12 : 20)
                 .padding(.vertical, 16)
             }
             .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.last?.id) { _, id in
                 if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) } }
             }
@@ -1154,18 +1170,19 @@ private struct FeedRow: View {
 
     var body: some View {
         Button { if let l = notice.link { openBiliLink(l) } } label: {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: Platform.isPhone ? 10 : 12) {
+                let avatarSize: CGFloat = Platform.isPhone ? (notice.people.count > 1 ? 28 : 38) : (notice.people.count > 1 ? 34 : 42)
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(notice.people.prefix(3).enumerated().reversed()), id: \.offset) { i, p in
-                        Avatar(url: p.face, size: notice.people.count > 1 ? 34 : 42)
-                            .offset(x: CGFloat(i) * 14, y: CGFloat(i) * 6)
+                        Avatar(url: p.face, size: avatarSize)
+                            .offset(x: CGFloat(i) * (Platform.isPhone ? 8 : 14), y: CGFloat(i) * (Platform.isPhone ? 5 : 6))
                     }
                 }
-                .frame(width: 56, alignment: .leading)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
+                .frame(width: Platform.isPhone ? 44 : 56, alignment: .leading)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
                         Text(names).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
-                        Text(notice.action).font(.system(size: 12.5)).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(notice.action).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     if !notice.body.isEmpty {
                         Text(notice.body).font(.system(size: 13.5)).lineLimit(4).fixedSize(horizontal: false, vertical: true)
@@ -1177,15 +1194,15 @@ private struct FeedRow: View {
                     }
                     Text(formatRelativeDate(notice.time)).font(.system(size: 11)).foregroundStyle(Theme.text3)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
                 if let image = notice.image {
                     RemoteImage(url: URL(string: image.absoluteString + "@200w_126h_1c.webp"))
-                        .frame(width: 100, height: 63)
+                        .frame(width: Platform.isPhone ? 68 : 100, height: Platform.isPhone ? 44 : 63)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
             .foregroundStyle(Theme.text)
-            .padding(12)
+            .padding(Platform.isPhone ? 10 : 12)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(hover ? Theme.rowHover : .clear))
             .contentShape(Rectangle())
         }

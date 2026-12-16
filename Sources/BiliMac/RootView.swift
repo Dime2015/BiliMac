@@ -15,27 +15,32 @@ struct RootView: View {
     #endif
     @Namespace private var playerNS
     /// Narrow window (macOS) or compact/portrait width (iPadOS < 880 pt).
-    @State private var compact = false
+    @State private var compact = Platform.isPhone
     #if os(iOS)
-    @State private var iPadTier: IPadLayoutTier = .portrait
+    @State private var iPadTier: IPadLayoutTier = Platform.isPhone ? .narrow : .portrait
+    @State private var formFactor: AppFormFactor = Platform.isPhone ? .phonePortrait : .pad
+    @State private var rootHeight: CGFloat = 844
     #endif
     static let minSize = CGSize(width: 960, height: 620)
 
     /// 应用内全屏 / 屏幕全屏: the playing video fills the window.
-    @ViewBuilder private var fullPlayer: some View {
+    @ViewBuilder private func fullPlayerView(safeInsets: EdgeInsets) -> some View {
         if app.route == .featured {
             FeaturedView(feed: app.featured, actions: app.nowActions, fullBleed: true)
         } else if let p = app.nowPlaying {
             #if os(macOS)
             let topInset: CGFloat = app.playerMode == .appFull ? 22 : 0
             let leadingInset: CGFloat = app.playerMode == .appFull ? 64 : 0
+            let trailingInset: CGFloat = 0
             let bottomInset: CGFloat = 0
             let topLeading: AnyView? = nil
             let topTrailing: AnyView? = nil
             #else
-            let topInset: CGFloat = 24
-            let leadingInset: CGFloat = 0
-            let bottomInset: CGFloat = 20
+            let isPhone = Platform.isPhone
+            let topInset: CGFloat = isPhone ? max(safeInsets.top, 10) : max(safeInsets.top, 24)
+            let leadingInset: CGFloat = isPhone ? max(safeInsets.leading, 8) : safeInsets.leading
+            let trailingInset: CGFloat = isPhone ? max(safeInsets.trailing, 8) : safeInsets.trailing
+            let bottomInset: CGFloat = isPhone ? max(safeInsets.bottom, 12) : max(safeInsets.bottom, 20)
             let topLeading: AnyView? = AnyView(
                 ChromeIcon(icon: "chevron.backward", help: L("退出全屏"), barCompact: true) {
                     app.exitPlayerMode()
@@ -71,7 +76,8 @@ struct RootView: View {
                           },
                           topLeading: topLeading,
                           topTrailing: topTrailing,
-                          headerLeadingInset: leadingInset)
+                          headerLeadingInset: leadingInset,
+                          headerTrailingInset: trailingInset)
                 .matchedGeometryEffect(id: "player", in: playerNS)
                 .background(.black)
                 .environment(\.colorScheme, .dark)
@@ -97,13 +103,13 @@ struct RootView: View {
                                 extDisplay.observe(player: activePlayer)
                             }
                     }
-                    Theme.ground.ignoresSafeArea()
+                    rootSurfaceBackground.ignoresSafeArea()
                 }
             }
             .overlay {
                 let fsPullable = (app.route != .featured)
                 let fsDragging = app.immersive && fsPullable && (fullscreenDrag.isDragging || fullscreenDrag.isDismissing || fullscreenDrag.dragOffset > 0.5)
-                let fsProgress = fsDragging ? fullscreenDrag.progress(for: 760) : 0
+                let fsProgress = fsDragging ? fullscreenDrag.progress(for: max(360, rootHeight)) : 0
                 iPadNormalLayers
                     .scaleEffect(app.immersive ? (fsDragging ? (0.96 + 0.04 * fsProgress) : 0.97) : 1)
                     .opacity(app.immersive ? (fsDragging ? Double(0.45 + 0.55 * fsProgress) : 0) : 1)
@@ -116,20 +122,22 @@ struct RootView: View {
             }
             .overlay {
                 if app.immersive {
-                    GeometryReader { fg in
+                    GeometryReader { safeGeo in
+                        let safe = safeGeo.safeAreaInsets
+                        let totalH = max(360, safeGeo.size.height + safe.top + safe.bottom)
                         let fsPullable = (app.route != .featured)
                         let fsDragging = fsPullable && (fullscreenDrag.isDragging || fullscreenDrag.isDismissing || fullscreenDrag.dragOffset > 0.5)
-                        let p = fsPullable ? fullscreenDrag.progress(for: fg.size.height) : 0
-                        FillStack { fullPlayer }
+                        let p = fsPullable ? fullscreenDrag.progress(for: totalH) : 0
+                        FillStack { fullPlayerView(safeInsets: safe) }
                             .overlay(alignment: .top) {
                                 if fsPullable {
                                     ZStack(alignment: .top) {
                                         TopPullGrabberBar(dragOffset: fullscreenDrag.dragOffset, isDarkSurface: true, compactHeight: !fullscreenDrag.isDragging)
-                                            .padding(.top, fullscreenDrag.isDragging ? 10 : 3)
+                                            .padding(.top, max(safe.top, 4) + (fullscreenDrag.isDragging ? 6 : 0))
                                             .opacity(fullscreenDrag.isDragging ? 1 : 0.42)
                                             .allowsHitTesting(false)
                                         TopPullHintPill(text: L("松手退出全屏"), isVisible: fullscreenDrag.isDragging, crossed: fullscreenDrag.crossedDetent)
-                                            .padding(.top, 10)
+                                            .padding(.top, max(safe.top, 10))
                                     }
                                 }
                             }
@@ -160,8 +168,8 @@ struct RootView: View {
                                     }
                                 )
                             }
+                            .ignoresSafeArea()
                     }
-                    .ignoresSafeArea()
                     .zIndex(5)
                     .transition(.opacity)
                     .onDisappear { fullscreenDrag.reset() }
@@ -169,10 +177,23 @@ struct RootView: View {
             }
             .statusBarHidden(app.immersive || extDisplay.isZeroBrightnessDimActive)
             .environment(\.iPadLayoutTier, iPadTier)
+            .environment(\.appFormFactor, formFactor)
         #endif
     }
 
     #if os(iOS)
+    private var rootSurfaceBackground: Color {
+        if app.immersive { return .black }
+        switch app.layoutRoute {
+        case .featured, .video, .live:
+            return Platform.isPhone ? .black : Theme.ground
+        case .settings:
+            return Theme.panel
+        default:
+            return Theme.ground
+        }
+    }
+
     private var routeHostsPlayer: Bool {
         if app.immersive { return true }
         switch app.layoutRoute {
@@ -185,6 +206,12 @@ struct RootView: View {
         if app.layoutRoute == .settings {
             SettingsPage()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .leading) {
+                    iPadEdgeBackOverlay(enabled: app.canBack && !app.immersive && !Platform.isPhone) {
+                        app.goBack()
+                    }
+                    .ignoresSafeArea()
+                }
         } else {
             let isPlayerDetailRoute: Bool = {
                 switch app.layoutRoute {
@@ -192,13 +219,17 @@ struct RootView: View {
                 default: return false
                 }
             }()
+            let isVideoRoute: Bool = {
+                if case .video = app.layoutRoute { return true }
+                return false
+            }()
             let showPortraitTabBar = compact && !isPlayerDetailRoute
             let showMini = app.showsNowPlayingBar && app.nowPlaying != nil
             PageHost()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if showMini || showPortraitTabBar {
-                        VStack(spacing: 8) {
+                        VStack(spacing: Platform.isPhone ? 6 : 8) {
                             if showMini, let p = app.nowPlaying {
                                 iPadMiniPlayerPill(player: p, actions: app.nowActions, wide: !compact)
                                     .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.94)).combined(with: .opacity))
@@ -208,15 +239,19 @@ struct RootView: View {
                             }
                         }
                         .animation(Motion.smooth, value: showMini)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 8)
-                        .padding(.top, 4)
+                        .padding(.horizontal, Platform.isPhone ? 10 : 12)
+                        .padding(.bottom, Platform.isPhone ? 4 : 8)
+                        .padding(.top, Platform.isPhone ? 2 : 4)
                         .frame(maxWidth: .infinity)
                     }
                 }
                 .overlay(alignment: .leading) {
-                    iPadEdgeBackOverlay(enabled: app.canBack && !app.immersive && !isPlayerDetailRoute && app.layoutRoute != .featured) {
-                        app.goBack()
+                    iPadEdgeBackOverlay(enabled: (app.canBack || (app.layoutRoute == .messages && MessageCenter.shared.pane != nil)) && !app.immersive && !isVideoRoute && app.layoutRoute != .featured) {
+                        if app.layoutRoute == .messages, MessageCenter.shared.pane != nil {
+                            withAnimation(Motion.snappy) { MessageCenter.shared.pane = nil }
+                        } else {
+                            app.goBack()
+                        }
                     }
                     .ignoresSafeArea()
                 }
@@ -253,7 +288,7 @@ struct RootView: View {
         .environment(\.playerNamespace, playerNS)
 
         if app.immersive {
-            fullPlayer
+            fullPlayerView(safeInsets: .init())
                 .ignoresSafeArea()
                 .zIndex(5)
                 .transition(.opacity)
@@ -288,9 +323,15 @@ struct RootView: View {
         .background(WindowAccessor())
         .onChange(of: lightsPlacement, initial: true) { _, p in TrafficLights.shared.placement = p }
         #else
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-            compact = w < 880
-            iPadTier = w < 520 ? .narrow : (w < 880 ? .portrait : .landscape)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { sz in
+            rootHeight = sz.height
+            compact = Platform.isPhone ? true : (sz.width < 880)
+            iPadTier = sz.width < 520 ? .narrow : (sz.width < 880 ? .portrait : .landscape)
+            if Platform.isPhone {
+                formFactor = sz.width > sz.height ? .phoneLandscape : .phonePortrait
+            } else {
+                formFactor = .pad
+            }
         }
         #endif
         #if os(iOS)
@@ -1272,10 +1313,13 @@ struct LoginPromptView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "qrcode").font(.system(size: 44)).foregroundStyle(Theme.text2)
+            Image(systemName: Platform.isPhone ? "person.crop.circle.badge.checkmark" : "qrcode").font(.system(size: 44)).foregroundStyle(Theme.text2)
             Text(Lf("登录后查看%@", "\(what)")).font(.system(size: 22, weight: .black))
-            Text(L("使用哔哩哔哩手机客户端扫码登录")).foregroundStyle(Theme.text2)
-            PillButton(title: L("扫码登录"), filled: true) { app.showLogin = true }
+            Text(Platform.isPhone ? L("支持网页登录或保存二维码扫码登录") : L("使用哔哩哔哩手机客户端扫码登录"))
+                .foregroundStyle(Theme.text2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+            PillButton(title: Platform.isPhone ? L("登录账号") : L("扫码登录"), filled: true) { app.showLogin = true }
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -1285,17 +1329,123 @@ struct LoginPromptView: View {
 struct LoginView: View {
     /// `.appFeed` authorizes the phone feed for 首页 (a TV-style login) instead of signing in.
     enum Kind { case web, appFeed }
+    #if os(iOS)
+    private enum PhoneLoginChannel: String, CaseIterable, Identifiable {
+        case webPage, qrCode
+        var id: String { rawValue }
+        var label: String { self == .webPage ? L("网页登录") : L("二维码登录") }
+    }
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var phoneChannel: PhoneLoginChannel = .webPage
+    @State private var webLoading = true
+    @State private var saveToast: String?
+    #endif
     var kind: Kind = .web
     let done: (Bool) -> Void
     @State private var qr: PlatformImage?
+    @State private var activeKey: String?
     @State private var message = L("正在获取二维码…")
     @State private var scanned = false
     @State private var task: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 16) {
-            LogoMark(size: 40)
-            Text(kind == .web ? L("扫码登录哔哩哔哩") : L("授权手机端推荐")).font(.system(size: 20, weight: .black))
+        #if os(iOS)
+        if Platform.isPhone {
+            phoneLoginBody
+        } else {
+            standardQRBody
+        }
+        #else
+        standardQRBody
+        #endif
+    }
+
+    #if os(iOS)
+    private var phoneLoginBody: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if kind == .web {
+                    Picker("", selection: $phoneChannel) {
+                        ForEach(PhoneLoginChannel.allCases) { ch in
+                            Text(ch.label).tag(ch)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+
+                if kind == .web && phoneChannel == .webPage {
+                    ZStack {
+                        BiliWebLoginView(onSuccess: {
+                            task?.cancel()
+                            done(true)
+                        }, isLoading: $webLoading)
+                        if webLoading {
+                            ProgressView(L("正在加载哔哩哔哩登录页…"))
+                                .padding(16)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        qrContent(compactPhone: true)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .background(Theme.panel.ignoresSafeArea())
+            .navigationTitle(kind == .web ? L("登录哔哩哔哩") : L("授权手机端推荐"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("取消")) {
+                        task?.cancel()
+                        done(false)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if kind == .appFeed || phoneChannel == .qrCode { start() }
+        }
+        .onChange(of: phoneChannel) { _, ch in
+            if ch == .qrCode {
+                if qr == nil { start() }
+            } else {
+                task?.cancel()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, (kind == .appFeed || phoneChannel == .qrCode), activeKey != nil {
+                Task { await pollOnceNow() }
+            }
+        }
+        .onDisappear { task?.cancel() }
+    }
+    #endif
+
+    private var standardQRBody: some View {
+        ScrollView {
+            qrContent(compactPhone: false)
+                .padding(32)
+                .frame(maxWidth: 380)
+                .frame(maxWidth: .infinity)
+        }
+        .background(Theme.panel)
+        .onAppear(perform: start)
+        .onDisappear { task?.cancel() }
+    }
+
+    @ViewBuilder private func qrContent(compactPhone: Bool) -> some View {
+        VStack(spacing: compactPhone ? 14 : 16) {
+            if !compactPhone {
+                LogoMark(size: 40)
+                Text(kind == .web ? L("扫码登录哔哩哔哩") : L("授权手机端推荐")).font(.system(size: 20, weight: .black))
+            }
             ZStack {
                 RoundedRectangle(cornerRadius: 12).fill(.white)
                 if let qr {
@@ -1305,40 +1455,116 @@ struct LoginView: View {
                 }
                 if scanned { Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(Theme.pink) }
             }
-            .frame(width: 220, height: 220)
-            Text(message).font(.system(size: 14, weight: .semibold))
-            HStack(spacing: 6) {
-                Label(L("哔哩哔哩 App"), systemImage: "iphone")
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
-                Label(L("「我的」"), systemImage: "person")
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
-                Label(L("扫一扫"), systemImage: "qrcode.viewfinder")
+            .frame(width: compactPhone ? 200 : 220, height: compactPhone ? 200 : 220)
+            Text(message).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+            #if os(iOS)
+            if let saveToast {
+                Text(saveToast)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Theme.pink)
+                    .multilineTextAlignment(.center)
             }
-            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text2)
+            if compactPhone {
+                Text(L("可先保存二维码到相册，再打开哔哩哔哩 App「扫一扫 → 相册」识别登录"))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.text2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                HStack(spacing: 10) {
+                    PillButton(title: L("保存二维码"), icon: "square.and.arrow.down", filled: true, tint: Theme.primary) {
+                        guard let qr else { return }
+                        QRPhotoSaver.shared.save(qrImage: qr) { res in
+                            switch res {
+                            case .success:
+                                saveToast = L("已保存到相册，请在哔哩哔哩扫一扫中选择相册识别")
+                            case .failure:
+                                saveToast = L("保存失败，请检查相册写入权限")
+                            }
+                        }
+                    }
+                    .disabled(qr == nil)
+                    PillButton(title: L("打开 B 站"), icon: "arrow.up.forward.app") {
+                        if !QRPhotoSaver.openBilibiliApp() {
+                            saveToast = L("未检测到已安装的哔哩哔哩 App")
+                        }
+                    }
+                }
+            } else {
+                qrStepsRow
+            }
+            #else
+            qrStepsRow
+            #endif
             if kind == .appFeed {
-                Label(L("登录设备里会多一台「电视」"), systemImage: "tv")
-                    .font(.system(size: 12)).foregroundStyle(Theme.text3)
-                    .help(L("扫码后首页「推荐」会改用手机端的推荐，跟着你最近的观看实时变化。B 站账号的登录设备里会多一台「电视」。"))
+                Text(L("授权后首页推荐会与手机端同步；B 站登录设备中会显示一台「电视」设备。"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.center)
             }
             HStack(spacing: 10) {
-                PillButton(title: L("取消")) { task?.cancel(); done(false) }
-                PillButton(title: L("刷新二维码"), filled: true, tint: Theme.primary) { start() }
+                if !compactPhone {
+                    PillButton(title: L("取消")) { task?.cancel(); done(false) }
+                }
+                PillButton(title: L("刷新二维码"), filled: !compactPhone, tint: Theme.primary) { start() }
             }
         }
-        .padding(32)
-        .frame(maxWidth: 380)
-        .background(Theme.panel)
-        .onAppear(perform: start)
-        .onDisappear { task?.cancel() }
     }
+
+    private var qrStepsRow: some View {
+        FlowLayout(spacing: 6) {
+            Label(L("哔哩哔哩 App"), systemImage: "iphone")
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
+            Label(L("「我的」"), systemImage: "person")
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
+            Label(L("扫一扫"), systemImage: "qrcode.viewfinder")
+        }
+        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text2)
+    }
+
+    #if os(iOS)
+    @MainActor private func pollOnceNow() async {
+        guard let key = activeKey else { return }
+        do {
+            if kind == .appFeed {
+                switch try await AppAPI.qrPoll(code: key) {
+                case .waiting: break
+                case .scanned: scanned = true; message = L("已扫码，请在手机上确认")
+                case .expired: message = L("二维码已过期，请刷新"); task?.cancel()
+                case .done(let token):
+                    AppFeedAuth.shared.save(token)
+                    message = L("授权成功")
+                    task?.cancel()
+                    done(true)
+                case .other(let c, let m): message = Lf("授权失败 %@ %@", "\(c)", "\(m)")
+                }
+            } else {
+                switch try await BiliAPI.shared.qrPoll(key: key) {
+                case .waiting: break
+                case .scanned: scanned = true; message = L("已扫码，请在手机上确认")
+                case .expired: message = L("二维码已过期，请刷新"); task?.cancel()
+                case .done:
+                    message = L("登录成功")
+                    task?.cancel()
+                    done(true)
+                case .other(let c, let m): message = Lf("登录失败 %@ %@", "\(c)", "\(m)")
+                }
+            }
+        } catch {}
+    }
+    #endif
 
     private func start() {
         task?.cancel()
         scanned = false
+        activeKey = nil
+        #if os(iOS)
+        saveToast = nil
+        #endif
         task = Task { @MainActor in
             if kind == .appFeed { await runAppFeed(); return }
             do {
                 let (url, key) = try await BiliAPI.shared.qrGenerate()
+                activeKey = key
                 qr = Self.qrImage(url)
                 message = L("等待扫码…")
                 while !Task.isCancelled {
@@ -1360,6 +1586,7 @@ struct LoginView: View {
     private func runAppFeed() async {
         do {
             let (url, code) = try await AppAPI.qrGenerate()
+            activeKey = code
             qr = Self.qrImage(url)
             message = L("等待扫码…")
             while !Task.isCancelled {

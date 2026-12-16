@@ -50,7 +50,7 @@ struct AppearanceSwitch: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(selected ? Theme.pink : (hover ? Theme.text : Theme.text3))
                     .symbolEffect(.bounce, value: selected)
-                    .frame(width: 30, height: 30)
+                    .frame(width: Platform.isIOS ? 36 : 30, height: Platform.isIOS ? 34 : 30)
                     .background {
                         if selected {
                             Capsule()

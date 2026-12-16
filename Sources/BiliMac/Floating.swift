@@ -36,7 +36,19 @@ final class FloatingCenter: ObservableObject {
     /// What the root layer draws: panels whose frame is known.
     @Published private(set) var items: [FloatingItem] = []
     var containerSize: CGSize = .zero
-    var maxPanelWidth: CGFloat { containerSize.width > 0 ? max(220, containerSize.width - 24) : .infinity }
+    var containerSafeInsets: EdgeInsets = .init()
+    var keyboardHeight: CGFloat = 0
+    var maxPanelWidth: CGFloat {
+        guard containerSize.width > 0 else { return .infinity }
+        let usable = containerSize.width - containerSafeInsets.leading - containerSafeInsets.trailing - 20
+        return max(220, usable)
+    }
+    var maxPanelHeight: CGFloat {
+        guard containerSize.height > 0 else { return .infinity }
+        let bottomMargin = max(containerSafeInsets.bottom, keyboardHeight)
+        let usable = containerSize.height - containerSafeInsets.top - bottomMargin - 24
+        return max(160, usable)
+    }
     private var publishQueued = false
 
     var isOpen: Bool { !entries.isEmpty }
@@ -93,14 +105,40 @@ private struct FloatingSource: View {
 }
 
 extension View {
+    @ViewBuilder
     func floatingPanel<C: View>(id: String, isPresented: Binding<Bool>, placement: FloatingPlacement = .below(.leading),
+                                phoneSheet: Bool = false,
                                 @ViewBuilder content: @escaping () -> C) -> some View {
+        #if os(iOS)
+        if Platform.isPhone && phoneSheet {
+            sheet(isPresented: isPresented) {
+                ScrollView {
+                    content()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .background(Theme.menu.ignoresSafeArea())
+                .foregroundStyle(Theme.text)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        } else {
+            background {
+                if isPresented.wrappedValue {
+                    FloatingSource(id: id, placement: placement, content: AnyView(content()),
+                                   dismiss: { withAnimation(Motion.exit) { isPresented.wrappedValue = false } })
+                }
+            }
+        }
+        #else
         background {
             if isPresented.wrappedValue {
                 FloatingSource(id: id, placement: placement, content: AnyView(content()),
                                dismiss: { withAnimation(Motion.exit) { isPresented.wrappedValue = false } })
             }
         }
+        #endif
     }
 
     /// Apply once at the window root.
@@ -112,11 +150,26 @@ extension View {
 
 private struct FloatingLayer: View {
     @ObservedObject var center: FloatingCenter
+    #if os(iOS)
+    @State private var keyboardHeight: CGFloat = 0
+    #endif
 
     var body: some View {
         let items = center.items
         GeometryReader { geo in
-            let _ = { center.containerSize = geo.size }()
+            let safe = geo.safeAreaInsets
+            let kb: CGFloat = {
+                #if os(iOS)
+                return keyboardHeight
+                #else
+                return 0
+                #endif
+            }()
+            let _ = {
+                center.containerSize = geo.size
+                center.containerSafeInsets = safe
+                center.keyboardHeight = kb
+            }()
             ZStack(alignment: .topLeading) {
                 if !items.isEmpty {
                     // Outside clicks close panels; the anchors themselves stay clickable (toggle buttons, search field).
@@ -125,14 +178,30 @@ private struct FloatingLayer: View {
                             p.addRect(CGRect(origin: .zero, size: geo.size))
                             for i in items { p.addRect(i.rect) }
                         }, eoFill: true)
-                        .onTapGesture { items.forEach { $0.dismiss() } }
+                        .onTapGesture {
+                            items.forEach { $0.dismiss() }
+                            #if os(iOS)
+                            Platform.endEditing()
+                            #endif
+                        }
                 }
                 ForEach(items) { item in
-                    FloatingPlaced(item: item, rect: item.rect, bounds: geo.size)
+                    FloatingPlaced(item: item, rect: item.rect, bounds: geo.size, safeInsets: safe, keyboardHeight: kb)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+            guard let frame = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let screen = Platform.mainWindowScene?.screen ?? Platform.activeWindowScene?.screen else { return }
+            let overlap = max(0, screen.bounds.maxY - frame.minY)
+            keyboardHeight = overlap
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardHeight = 0
+        }
+        #endif
     }
 }
 
@@ -140,29 +209,59 @@ private struct FloatingPlaced: View {
     let item: FloatingItem
     let rect: CGRect
     let bounds: CGSize
+    let safeInsets: EdgeInsets
+    let keyboardHeight: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     private let gap: CGFloat = 8
     private let margin: CGFloat = 8
 
+    private var minXBound: CGFloat { max(margin, safeInsets.leading + margin) }
+    private var maxXBound: CGFloat { max(minXBound + 160, bounds.width - max(margin, safeInsets.trailing + margin)) }
+    private var minYBound: CGFloat { max(margin, safeInsets.top + margin) }
+    private var maxYBound: CGFloat {
+        let bottomPad = max(margin, safeInsets.bottom + margin, keyboardHeight + margin)
+        return max(minYBound + 140, bounds.height - bottomPad)
+    }
+
     var body: some View {
-        item.content
-            .frame(maxWidth: max(200, bounds.width - margin * 2), maxHeight: max(160, bounds.height - margin * 2))
-            .fixedSize()
-            .alignmentGuide(.leading) { d in -x(d.width) }
-            .alignmentGuide(.top) { d in -y(d.height) }
-            .scaleEffect(shown ? 1 : (reduceMotion ? 1 : 0.94), anchor: scaleAnchor)
-            .opacity(shown ? 1 : 0)
-            .onAppear { withAnimation(reduceMotion ? .easeOut(duration: 0.12) : Motion.popover) { shown = true } }
+        let availW = max(200, maxXBound - minXBound)
+        let availH = max(140, maxYBound - minYBound)
+        Group {
+            #if os(iOS)
+            if Platform.isPhone {
+                ScrollView(.vertical, showsIndicators: false) {
+                    item.content
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: availW, maxHeight: availH)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                item.content
+                    .frame(maxWidth: availW, maxHeight: availH)
+                    .fixedSize()
+            }
+            #else
+            item.content
+                .frame(maxWidth: availW, maxHeight: availH)
+                .fixedSize()
+            #endif
+        }
+        .alignmentGuide(.leading) { d in -x(d.width) }
+        .alignmentGuide(.top) { d in -y(d.height) }
+        .scaleEffect(shown ? 1 : (reduceMotion ? 1 : 0.94), anchor: scaleAnchor)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(reduceMotion ? .easeOut(duration: 0.12) : Motion.popover) { shown = true } }
     }
 
     private func clampX(_ x: CGFloat, _ w: CGFloat) -> CGFloat {
-        let hi = max(margin, bounds.width - margin - w)
-        return min(max(x, margin), hi)
+        let hi = max(minXBound, maxXBound - w)
+        return min(max(x, minXBound), hi)
     }
     private func clampY(_ y: CGFloat, _ h: CGFloat) -> CGFloat {
-        let hi = max(margin, bounds.height - margin - h)
-        return min(max(y, margin), hi)
+        let hi = max(minYBound, maxYBound - h)
+        return min(max(y, minYBound), hi)
     }
 
     private func x(_ w: CGFloat) -> CGFloat {
@@ -238,7 +337,7 @@ struct MenuRow: View {
                 if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.pink) }
             }
             .padding(.horizontal, 10)
-            .frame(height: 34)
+            .frame(height: Platform.isIOS ? 42 : 34)
             .background((hover || highlighted) && enabled ? Theme.menuHover : .clear, in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
         }

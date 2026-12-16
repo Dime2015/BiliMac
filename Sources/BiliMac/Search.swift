@@ -269,9 +269,25 @@ struct SearchBox: View {
                             onCancel: { withAnimation(Motion.exit) { open = false } })
                 .frame(height: 22)
             if !app.searchText.isEmpty {
-                Button { app.searchText = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)) }
-                    .buttonStyle(.pressable).foregroundStyle(Theme.text2)
-                    .transition(.scale.combined(with: .opacity))
+                Button { app.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .touchHitTarget(36)
+                }
+                .buttonStyle(.pressable).foregroundStyle(Theme.text2)
+                .transition(.scale.combined(with: .opacity))
+            }
+            if Platform.isPhone && (focused || open) {
+                Button(L("取消")) {
+                    withAnimation(Motion.exit) { open = false }
+                    focused = false
+                    Platform.endEditing()
+                }
+                .buttonStyle(.pressable)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Theme.pink)
+                .fixedSize()
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, Platform.isIOS && maxWidth < 300 ? 12 : 16)
@@ -381,7 +397,7 @@ private struct HotRow: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 10).frame(height: 34)
+            .padding(.horizontal, 10).frame(height: Platform.isIOS ? 42 : 34)
             .background(hover || highlighted ? Theme.menuHover : .clear, in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
         }
@@ -404,7 +420,7 @@ private struct SuggestRow: View {
                 highlightedText.lineLimit(1)
                 Spacer()
             }
-            .padding(.horizontal, 10).frame(height: 34)
+            .padding(.horizontal, 10).frame(height: Platform.isIOS ? 42 : 34)
             .background(hover || highlighted ? Theme.menuHover : .clear, in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
         }

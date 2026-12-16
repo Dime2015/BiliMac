@@ -458,8 +458,10 @@ struct SearchPage: View {
     }
 
     private func sortChips(_ k: SearchKind) -> some View {
-        SlidingChips(options: k.sorts.map { ($0, $0.label) },
-                     selection: Binding(get: { model.sort(for: k) ?? k.sorts[0] }, set: { model.setSort($0, for: k) }), style: .white)
+        ScrollView(.horizontal, showsIndicators: false) {
+            SlidingChips(options: k.sorts.map { ($0, $0.label) },
+                         selection: Binding(get: { model.sort(for: k) ?? k.sorts[0] }, set: { model.setSort($0, for: k) }), style: .white)
+        }
     }
 
     @ViewBuilder private func footer(_ k: SearchKind, empty: Bool, text: String) -> some View {
@@ -481,29 +483,31 @@ private struct SearchTabs: View {
     @Namespace private var ns
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(model.query).font(.system(size: 30, weight: .black)).lineLimit(1)
-            HStack(spacing: 22) {
-                ForEach(SearchKind.allCases.filter(shown)) { k in
-                    Button { withAnimation(Motion.slide) { model.select(k) } } label: {
-                        VStack(spacing: 6) {
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                Text(k.label).font(.system(size: 15, weight: model.kind == k ? .bold : .medium))
-                                if let n = model.counts[k], k != .all {
-                                    Text(n > 99 ? "99+" : "\(n)").font(.system(size: 11, weight: .medium)).monospacedDigit()
-                                        .foregroundStyle(Theme.text3)
+        VStack(alignment: .leading, spacing: Platform.isPhone ? 8 : 10) {
+            Text(model.query).font(.system(size: Platform.isPhone ? 22 : 30, weight: .black)).lineLimit(1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Platform.isPhone ? 18 : 22) {
+                    ForEach(SearchKind.allCases.filter(shown)) { k in
+                        Button { withAnimation(Motion.slide) { model.select(k) } } label: {
+                            VStack(spacing: 6) {
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Text(k.label).font(.system(size: Platform.isPhone ? 14.5 : 15, weight: model.kind == k ? .bold : .medium))
+                                    if let n = model.counts[k], k != .all {
+                                        Text(n > 99 ? "99+" : "\(n)").font(.system(size: 11, weight: .medium)).monospacedDigit()
+                                            .foregroundStyle(Theme.text3)
+                                    }
+                                }
+                                .foregroundStyle(model.kind == k ? Theme.pink : Theme.text2)
+                                ZStack {
+                                    Capsule().fill(.clear).frame(height: 3)
+                                    if model.kind == k { Capsule().fill(Theme.pink).frame(height: 3).matchedGeometryEffect(id: "tab", in: ns) }
                                 }
                             }
-                            .foregroundStyle(model.kind == k ? Theme.pink : Theme.text2)
-                            ZStack {
-                                Capsule().fill(.clear).frame(height: 3)
-                                if model.kind == k { Capsule().fill(Theme.pink).frame(height: 3).matchedGeometryEffect(id: "tab", in: ns) }
-                            }
+                            .fixedSize()
+                            .contentShape(Rectangle())
                         }
-                        .fixedSize()
-                        .contentShape(Rectangle())
+                        .buttonStyle(.pressable)
                     }
-                    .buttonStyle(.pressable)
                 }
             }
         }
@@ -543,18 +547,21 @@ private struct UserHero: View {
     private var app: AppModel { AppModel.shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Button { app.go(.space(user.mid)) } label: { Avatar(url: user.face, size: 64) }
+        VStack(alignment: .leading, spacing: Platform.isPhone ? 12 : 14) {
+            HStack(spacing: Platform.isPhone ? 10 : 14) {
+                Button { app.go(.space(user.mid)) } label: { Avatar(url: user.face, size: Platform.isPhone ? 52 : 64) }
                     .buttonStyle(.pressable)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
                         Button { app.go(.space(user.mid)) } label: {
-                            Text(user.name).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.text)
+                            Text(user.name)
+                                .font(.system(size: Platform.isPhone ? 16.5 : 19, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
                         }
                         .buttonStyle(.pressable)
                         if user.level > 0 {
-                            Text(verbatim: "LV\(user.level)").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
+                            Text(verbatim: "LV\(user.level)").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A)).fixedSize()
                         }
                         if let room = user.liveRoom {
                             Button { app.openLive(room) } label: {
@@ -562,34 +569,50 @@ private struct UserHero: View {
                                     .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.pink, in: Capsule())
                             }
                             .buttonStyle(.pressable)
+                            .fixedSize()
                             .help(L("进入直播间"))
                         }
-                        Button(action: onFollow) {
-                            Text(following == true ? L("已关注") : L("+ 关注"))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(following == true ? Theme.text2 : Theme.onPrimary)
-                                .padding(.horizontal, 14).frame(height: 28)
-                                .background(following == true ? Theme.chip : Theme.primary, in: Capsule())
+                        if !Platform.isPhone {
+                            Button(action: onFollow) {
+                                Text(following == true ? L("已关注") : L("+ 关注"))
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(following == true ? Theme.text2 : Theme.onPrimary)
+                                    .padding(.horizontal, 14).frame(height: 28)
+                                    .background(following == true ? Theme.chip : Theme.primary, in: Capsule())
+                            }
+                            .buttonStyle(.pressable)
+                            .fixedSize()
+                            .padding(.leading, 6)
                         }
-                        .buttonStyle(.pressable)
-                        .padding(.leading, 6)
                     }
                     Text([Lf("%@粉丝", formatCount(user.fans)), Lf("%@个视频", "\(user.videos)"), user.official]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.text2).lineLimit(1)
+                        .font(.system(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
                     if !user.sign.isEmpty {
-                        Text(user.sign).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(user.sign).font(.system(size: 11.5)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                if Platform.isPhone {
+                    Button(action: onFollow) {
+                        Text(following == true ? L("已关注") : L("+ 关注"))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(following == true ? Theme.text2 : Theme.onPrimary)
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(following == true ? Theme.chip : Theme.primary, in: Capsule())
+                            .touchHitTarget(40)
+                    }
+                    .buttonStyle(.pressable)
+                    .fixedSize()
+                }
             }
             if !user.recent.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     #if os(iOS)
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: Platform.isPhone ? 10 : 14) {
                         ForEach(user.recent) { c in
-                            ShelfCard(card: c)
-                                .frame(width: 240)
+                            ShelfCard(card: c, compactPhone: Platform.isPhone)
+                                .frame(width: Platform.isPhone ? 176 : 240)
                                 .contextMenu { CardMenu(card: c) }
                         }
                     }
@@ -622,14 +645,20 @@ private struct UserHero: View {
 
 struct LiveGrid: View {
     let rooms: [LiveRoomCard]
+    @ObservedObject private var settings = AppSettings.shared
     #if os(iOS)
     @Environment(\.iPadLayoutTier) private var tier
     #endif
     var body: some View {
         #if os(iOS)
-        let cols = tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
-        let gap: CGFloat = cols >= 3 ? 18 : 16
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: cols), alignment: .leading, spacing: 20) {
+        let cols: Int = {
+            if Platform.isPhone {
+                return settings.phoneFeedLayout == .twoColumn ? 2 : 1
+            }
+            return tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
+        }()
+        let gap: CGFloat = Platform.isPhone && cols == 2 ? 10 : (cols >= 3 ? 18 : 16)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: cols), alignment: .leading, spacing: Platform.isPhone && cols == 2 ? 14 : 20) {
             ForEach(rooms) { LiveTile(room: $0) }
         }
         #else
@@ -689,13 +718,14 @@ private struct UserRow: View {
                 Avatar(url: user.face, size: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(user.name).font(.system(size: 15, weight: .bold))
+                        Text(user.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
                         if user.level > 0 {
-                            Text(verbatim: "LV\(user.level)").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A))
+                            Text(verbatim: "LV\(user.level)").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Color(hex: 0xF0A24A)).fixedSize()
                         }
                         if user.liveRoom != nil {
                             Text(L("直播中")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                                 .padding(.horizontal, 5).padding(.vertical, 1).background(Theme.pink, in: Capsule())
+                                .fixedSize()
                         }
                     }
                     Text([Lf("%@粉丝", formatCount(user.fans)), Lf("%@个视频", "\(user.videos)"), user.official]
@@ -735,7 +765,8 @@ private struct ArticleRow: View {
                 }
                 Spacer(minLength: 0)
                 if let image = article.image {
-                    RemoteImage(url: thumbnail(image, width: 300)).frame(width: 150, height: 94)
+                    RemoteImage(url: thumbnail(image, width: 300))
+                        .frame(width: Platform.isPhone ? 108 : 150, height: Platform.isPhone ? 68 : 94)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }

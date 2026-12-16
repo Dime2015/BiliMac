@@ -126,6 +126,17 @@ extension PlatformImage {
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
         colorSpaceLock.withLock { _displayColorSpace = cs }
     }
+    #elseif os(iOS)
+    @MainActor static func refreshDisplayColorSpace() {
+        let gamut = (Platform.mainWindowScene?.screen ?? UIScreen.main).traitCollection.displayGamut
+        let cs: CGColorSpace
+        if gamut == .P3, let p3 = CGColorSpace(name: CGColorSpace.displayP3) {
+            cs = p3
+        } else {
+            cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        }
+        colorSpaceLock.withLock { _displayColorSpace = cs }
+    }
     #endif
 
     /// Decodes compressed image data (WebP/JPEG/PNG) off the main thread and blits into display-matched
@@ -188,6 +199,72 @@ extension Image {
     }
 }
 
+enum AppFormFactor: Equatable {
+    case mac
+    case pad
+    case phonePortrait
+    case phoneLandscape
+
+    var isPhone: Bool { self == .phonePortrait || self == .phoneLandscape }
+    var isPhonePortrait: Bool { self == .phonePortrait }
+    var isPhoneLandscape: Bool { self == .phoneLandscape }
+    var isPad: Bool { self == .pad }
+}
+
+private struct AppFormFactorKey: EnvironmentKey {
+    static let defaultValue: AppFormFactor = {
+        #if os(macOS)
+        return .mac
+        #else
+        return UIDevice.current.userInterfaceIdiom == .phone ? .phonePortrait : .pad
+        #endif
+    }()
+}
+
+extension EnvironmentValues {
+    var appFormFactor: AppFormFactor {
+        get { self[AppFormFactorKey.self] }
+        set { self[AppFormFactorKey.self] = newValue }
+    }
+}
+
+#if os(iOS)
+/// Locks iPhone browsing views to portrait and switches cleanly to landscape for fullscreen playback.
+/// iPad keeps full multi-orientation freedom untouched.
+@MainActor final class PhoneOrientationManager {
+    static let shared = PhoneOrientationManager()
+    private(set) var isLandscapeFullscreen = false
+
+    var supportedMask: UIInterfaceOrientationMask {
+        guard Platform.isPhone else { return .all }
+        return isLandscapeFullscreen ? .landscape : .portrait
+    }
+
+    func setLandscapeFullscreen(_ enabled: Bool) {
+        guard Platform.isPhone else { return }
+        guard isLandscapeFullscreen != enabled else { return }
+        isLandscapeFullscreen = enabled
+        updateOrientation(to: enabled ? .landscapeRight : .portrait)
+    }
+
+    func enforceCurrentOrientation() {
+        guard Platform.isPhone else { return }
+        updateOrientation(to: isLandscapeFullscreen ? .landscapeRight : .portrait)
+    }
+
+    private func updateOrientation(to mask: UIInterfaceOrientationMask) {
+        if let root = Platform.mainWindow?.rootViewController {
+            var vc: UIViewController? = root
+            while let current = vc {
+                current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                vc = current.presentedViewController
+            }
+        }
+        Platform.mainWindowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+}
+#endif
+
 enum Platform {
     static var isIOS: Bool {
         #if os(iOS)
@@ -198,6 +275,36 @@ enum Platform {
     }
 
     static var isMacOS: Bool { !isIOS }
+
+    static var isPhone: Bool {
+        #if os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        return false
+        #endif
+    }
+
+    static var isPad: Bool {
+        #if os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        return false
+        #endif
+    }
+
+    static var deviceDisplayName: String {
+        #if os(iOS)
+        return isPhone ? "iPhone" : "iPad"
+        #else
+        return "Mac"
+        #endif
+    }
+
+    #if os(iOS)
+    @MainActor static var screenScale: CGFloat {
+        (mainWindowScene?.screen ?? UIScreen.main).scale
+    }
+    #endif
 
     @MainActor static func openURL(_ url: URL) {
         #if os(macOS)

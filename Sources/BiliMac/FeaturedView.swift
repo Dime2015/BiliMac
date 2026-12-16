@@ -209,9 +209,9 @@ struct FeaturedView: View {
                     if settings.showFeaturedInfo { info(item, compact: compact) } else { Spacer() }
                     rail(compact: compact)
                 }
-                .padding(.leading, compact ? 16 : 28)
-                .padding(.trailing, compact ? 12 : (showNext ? 300 : 20))
-                .padding(.bottom, compact ? 84 : 88)
+                .padding(.leading, compact ? 14 : 28)
+                .padding(.trailing, compact ? 10 : (showNext ? 300 : 20))
+                .padding(.bottom, Platform.isPhone ? 68 : (compact ? 84 : 88))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(visible)
             }
@@ -241,9 +241,9 @@ struct FeaturedView: View {
                 .lineLimit(1)
             Spacer()
         }
-        .padding(.leading, (fullBleed ? app.playerMode == .appFull : settings.railAutoHide) ? 84 : 20)
-        .padding(.trailing, 20)
-        .padding(.top, 16)
+        .padding(.leading, (!Platform.isIOS && (fullBleed ? app.playerMode == .appFull : settings.railAutoHide)) ? 84 : 16)
+        .padding(.trailing, 16)
+        .padding(.top, Platform.isPhone ? 10 : 16)
         .allowsHitTesting(false)
     }
 
@@ -292,18 +292,18 @@ struct FeaturedView: View {
 
     private func rail(compact: Bool = false) -> some View {
         let s = actions.detail?.stat
-        return VStack(spacing: compact ? 12 : 16) {
+        return VStack(spacing: Platform.isPhone ? 8 : (compact ? 12 : 16)) {
             RoundAction(icon: actions.relation.like ? "hand.thumbsup.fill" : "hand.thumbsup", text: s.map { formatCount($0.like) } ?? L("点赞"),
                         active: actions.relation.like) { actions.toggleLike() }
             RoundAction(icon: "bitcoinsign.circle", text: s.map { formatCount($0.coin) } ?? L("投币"), active: actions.relation.coin > 0) {
                 if app.account.loggedIn { showCoin = true } else { app.showLogin = true }
             }
-            .floatingPanel(id: "coin-featured", isPresented: $showCoin, placement: .left) { CoinPopover(actions: actions) { showCoin = false } }
+            .floatingPanel(id: "coin-featured", isPresented: $showCoin, placement: .left, phoneSheet: true) { CoinPopover(actions: actions) { showCoin = false } }
             RoundAction(icon: actions.relation.favorite ? "star.fill" : "star", text: s.map { formatCount($0.favorite) } ?? L("收藏"),
                         active: actions.relation.favorite) {
                 if app.account.loggedIn { showFav = true } else { app.showLogin = true }
             }
-            .floatingPanel(id: "fav-featured", isPresented: $showFav, placement: .left) { FavPopover(actions: actions) { showFav = false } }
+            .floatingPanel(id: "fav-featured", isPresented: $showFav, placement: .left, phoneSheet: true) { FavPopover(actions: actions) { showFav = false } }
             RoundAction(icon: showComments ? "bubble.right.fill" : "bubble.right", text: s.map { formatCount($0.reply) } ?? L("评论"),
                         active: showComments) { showComments.toggle() }
             RoundAction(icon: "text.badge.plus", text: L("稍后看"), active: false) { actions.watchLater() }
@@ -459,13 +459,13 @@ private struct RoundActionLabel: View {
     let active: Bool
     var hover = false
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Platform.isPhone ? 2 : 4) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: Platform.isPhone ? 16 : 18, weight: .medium))
                 .foregroundStyle(active ? Theme.pink : .white)
-                .frame(width: 46, height: 46)
+                .frame(width: Platform.isPhone ? 40 : 46, height: Platform.isPhone ? 40 : 46)
                 .background(.white.opacity(hover ? 0.24 : 0.14), in: Circle())
-            Text(text).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.white)
+            Text(text).font(.system(size: Platform.isPhone ? 10.5 : 11.5)).monospacedDigit().foregroundStyle(.white)
         }
         .shadow(color: .black.opacity(0.35), radius: 3)
     }

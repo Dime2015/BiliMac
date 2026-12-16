@@ -322,31 +322,38 @@ private struct CinemaVODRemoteBody: View {
 
     var body: some View {
         if landscape {
-            HStack(alignment: .center, spacing: 36) {
-                posterAndMeta(maxCoverWidth: 360)
-                    .frame(maxWidth: 380)
-                VStack(spacing: 18) {
+            ScrollView(.vertical, showsIndicators: false) {
+                HStack(alignment: .center, spacing: Platform.isPhone ? 20 : 36) {
+                    posterAndMeta(maxCoverWidth: Platform.isPhone ? 240 : 360)
+                        .frame(maxWidth: Platform.isPhone ? 260 : 380)
+                    VStack(spacing: Platform.isPhone ? 12 : 18) {
+                        scrubberView
+                        transportControls
+                        volumeBar
+                        CinemaAudioRouteBar()
+                        bottomPills
+                    }
+                    .frame(maxWidth: 560)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        } else {
+            let compactHeight = availableHeight < 820
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: compactHeight ? 14 : 22) {
+                    posterAndMeta(maxCoverWidth: Platform.isPhone ? 240 : (compactHeight ? 280 : 400))
+                        .frame(maxWidth: 560)
                     scrubberView
+                        .frame(maxWidth: 600)
                     transportControls
                     volumeBar
                     CinemaAudioRouteBar()
                     bottomPills
                 }
-                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
-        } else {
-            let compactHeight = availableHeight < 820
-            VStack(spacing: compactHeight ? 14 : 22) {
-                posterAndMeta(maxCoverWidth: compactHeight ? 280 : 400)
-                    .frame(maxWidth: 560)
-                scrubberView
-                    .frame(maxWidth: 600)
-                transportControls
-                volumeBar
-                CinemaAudioRouteBar()
-                bottomPills
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -382,10 +389,10 @@ private struct CinemaVODRemoteBody: View {
     }
 
     private var transportControls: some View {
-        let smallSize: CGFloat = landscape ? 48 : 46
-        let seekSize: CGFloat = landscape ? 64 : 60
-        let playSize: CGFloat = landscape ? 84 : 80
-        return HStack(spacing: landscape ? 22 : 16) {
+        let smallSize: CGFloat = Platform.isPhone ? 40 : (landscape ? 48 : 46)
+        let seekSize: CGFloat = Platform.isPhone ? 52 : (landscape ? 64 : 60)
+        let playSize: CGFloat = Platform.isPhone ? 70 : (landscape ? 84 : 80)
+        return HStack(spacing: Platform.isPhone ? 12 : (landscape ? 22 : 16)) {
             Button {
                 Haptics.impact(.light)
                 app.playPrevious()

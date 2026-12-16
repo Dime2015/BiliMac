@@ -109,6 +109,7 @@ struct CircleIconButton: View {
                 .foregroundStyle(enabled ? Theme.text : Theme.text3)
                 .frame(width: size, height: size)
                 .background(Theme.floatingButton.opacity(hover && enabled ? 1 : 0.85), in: Circle())
+                .touchHitTarget(44)
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
@@ -331,6 +332,7 @@ struct ShelfCard: View {
     var rank: Int? = nil
     var removeAction: ((VideoCard) -> Void)? = nil
     var showDislike: Bool = false
+    var compactPhone: Bool = false
     var onOpen: (() -> Void)? = nil
     @State private var hover = false
     #if os(iOS)
@@ -351,6 +353,187 @@ struct ShelfCard: View {
 
     var body: some View {
         #if os(iOS)
+        if compactPhone {
+            compactPhoneBody
+        } else {
+            standardIOSBody
+        }
+        #else
+        VStack(alignment: .leading, spacing: 10) {
+            Cover(url: card.cover, width: 560)
+                .overlay(alignment: .topTrailing) {
+                    if let badge = card.badge, !badge.isEmpty {
+                        Text(badge)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.pink, in: RoundedRectangle(cornerRadius: 4))
+                            .padding(6)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration) }
+                .overlay(alignment: .bottom) { ProgressLine(card: card) }
+                .overlay(alignment: .bottomTrailing) {
+                    if hover {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.onPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.pink, in: Circle())
+                            .shadow(color: Theme.shadow, radius: 8, y: 4)
+                            .padding(.trailing, 8).padding(.bottom, 26)
+                            .transition(.scale(scale: 0.55).combined(with: .opacity).combined(with: .offset(y: 6)))
+                    }
+                }
+                // Shadow only while lifted: always-on shadows on every cover make page switches and scrolling heavy.
+                .shadow(color: hover ? Theme.shadow : .clear, radius: hover ? 16 : 0, y: hover ? 10 : 0)
+                .offset(y: hover ? -3 : 0)
+            Group {
+                if card.highlights.isEmpty {
+                    Text(card.title)
+                } else {
+                    Text(highlightedTitle)
+                }
+            }
+                .font(.system(size: 14, weight: .bold))
+                .lineLimit(2)
+                .lineSpacing(2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 38, alignment: .topLeading)
+                .foregroundStyle(Theme.text)
+            // [rank · ] avatar · channel (a link) · reason · plays · date
+            HStack(spacing: 0) {
+                if let rank { Text("No.\(rank) · ").fixedSize() }
+                if !card.owner.isEmpty {
+                    CardOwnerAvatar(url: card.ownerFace, name: card.owner, size: 18)
+                        .padding(.trailing, 6)
+                }
+                OwnerLink(name: card.owner, mid: card.ownerMid).layoutPriority(1)
+                if let tail = styleOneTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
+            }
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.meta)
+            .lineLimit(1)
+        }
+        .padding(10)
+        // Concentric with the cover inside: its r6 plus the 10pt padding.
+        .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+        .cardHover($hover)
+        #endif
+    }
+
+    #if os(iOS)
+    private var compactPhoneBody: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button {
+                performOpen()
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Cover(url: card.cover, width: 480, radius: 10)
+                        .overlay(alignment: .topLeading) {
+                            if let rank {
+                                Text("No.\(rank)")
+                                    .font(.system(size: 10, weight: .black, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(rank <= 3 ? Theme.pink : .black.opacity(0.68), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .padding(6)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if let badge = card.badge, !badge.isEmpty {
+                                Text(badge)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5).padding(.vertical, 2)
+                                    .background(Theme.pink, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .padding(6)
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 30)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .bottomLeading) {
+                            if let v = card.views {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "play.rectangle")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text(formatCount(v))
+                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                }
+                                .foregroundStyle(.white.opacity(0.95))
+                                .padding(.leading, 6).padding(.bottom, 5)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if let d = card.duration, d > 0 {
+                                Text(formatTime(Double(d)))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.95))
+                                    .padding(.trailing, 6).padding(.bottom, 5)
+                            }
+                        }
+                        .overlay(alignment: .bottom) { ProgressLine(card: card) }
+                        .background(HeroAnchorView(ref: heroAnchor))
+                        .modifier(HeroSourceMaskModifier(bvid: card.bvid))
+                    Group {
+                        if card.highlights.isEmpty {
+                            Text(card.title)
+                        } else {
+                            Text(highlightedTitle)
+                        }
+                    }
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(2, reservesSpace: true)
+                    .lineSpacing(1.5)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .foregroundStyle(Theme.text)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableCard)
+
+            HStack(spacing: 2) {
+                Button {
+                    performOpen()
+                } label: {
+                    HStack(spacing: 4) {
+                        if !card.owner.isEmpty {
+                            Text(card.owner)
+                                .lineLimit(1)
+                        } else if let r = card.reason, !r.isEmpty {
+                            Text(r)
+                                .foregroundStyle(Theme.pink)
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.meta)
+                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Menu {
+                    CardMenu(card: card, removeAction: removeAction, showDislike: showDislike)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 32, height: 28)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var standardIOSBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 performOpen()
@@ -422,70 +605,8 @@ struct ShelfCard: View {
             }
         }
         .contentShape(Rectangle())
-        #else
-        VStack(alignment: .leading, spacing: 10) {
-            Cover(url: card.cover, width: 560)
-                .overlay(alignment: .topTrailing) {
-                    if let badge = card.badge, !badge.isEmpty {
-                        Text(badge)
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Theme.pink, in: RoundedRectangle(cornerRadius: 4))
-                            .padding(6)
-                    }
-                }
-                .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration) }
-                .overlay(alignment: .bottom) { ProgressLine(card: card) }
-                .overlay(alignment: .bottomTrailing) {
-                    if hover {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.onPrimary)
-                            .frame(width: 44, height: 44)
-                            .background(Theme.pink, in: Circle())
-                            .shadow(color: Theme.shadow, radius: 8, y: 4)
-                            .padding(.trailing, 8).padding(.bottom, 26)
-                            .transition(.scale(scale: 0.55).combined(with: .opacity).combined(with: .offset(y: 6)))
-                    }
-                }
-                // Shadow only while lifted: always-on shadows on every cover make page switches and scrolling heavy.
-                .shadow(color: hover ? Theme.shadow : .clear, radius: hover ? 16 : 0, y: hover ? 10 : 0)
-                .offset(y: hover ? -3 : 0)
-            Group {
-                if card.highlights.isEmpty {
-                    Text(card.title)
-                } else {
-                    Text(highlightedTitle)
-                }
-            }
-                .font(.system(size: 14, weight: .bold))
-                .lineLimit(2)
-                .lineSpacing(2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 38, alignment: .topLeading)
-                .foregroundStyle(Theme.text)
-            // [rank · ] avatar · channel (a link) · reason · plays · date
-            HStack(spacing: 0) {
-                if let rank { Text("No.\(rank) · ").fixedSize() }
-                if !card.owner.isEmpty {
-                    CardOwnerAvatar(url: card.ownerFace, name: card.owner, size: 18)
-                        .padding(.trailing, 6)
-                }
-                OwnerLink(name: card.owner, mid: card.ownerMid).layoutPriority(1)
-                if let tail = styleOneTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
-            }
-            .font(.system(size: 12.5))
-            .foregroundStyle(Theme.meta)
-            .lineLimit(1)
-        }
-        .padding(10)
-        // Concentric with the cover inside: its r6 plus the 10pt padding.
-        .background(hover ? Theme.elevated : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contentShape(Rectangle())
-        .cardHover($hover)
-        #endif
     }
+    #endif
 
     /// Search matches in pink, like the website.
     private var highlightedTitle: AttributedString {
@@ -532,10 +653,13 @@ struct QuickTile: View {
                 Text(card.title).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
                 Text(remaining).font(.system(size: 12)).foregroundStyle(Theme.text2)
             }
+            .padding(.trailing, Platform.isIOS ? 10 : 0)
             Spacer(minLength: 0)
+            #if os(macOS)
             Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(Theme.onPrimary)
                 .frame(width: 32, height: 32).background(Theme.pink, in: Circle()).padding(.trailing, 10)
                 .scaleEffect(hover ? 1 : 0.5).opacity(hover ? 1 : 0)
+            #endif
         }
         .frame(height: 64)
         .background(Theme.text.opacity(hover ? 0.12 : 0.06))
@@ -551,6 +675,128 @@ struct QuickTile: View {
         return left >= 3600 ? Lf("剩余 %@ 小时 %@ 分", "\(left / 3600)", "\(left / 60 % 60)") : Lf("剩余 %@ 分钟", "\(max(1, left / 60))")
     }
 }
+
+#if os(iOS)
+/// Compact horizontal continue-watching card for iPhone HomePage (keeps above-the-fold tight).
+struct PhoneContinueTile: View {
+    let card: VideoCard
+    @State private var heroAnchor = HeroAnchorRef()
+
+    var body: some View {
+        Button {
+            HeroTransitionCoordinator.shared.openWithHero(card: card, sourceAnchor: heroAnchor, sourceRadius: 8, app: AppModel.shared)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                ZStack(alignment: .bottom) {
+                    Color.clear
+                        .frame(width: 152, height: 86)
+                        .overlay(RemoteImage(url: thumbnail(card.cover, width: 320)))
+                        .clipped()
+                    LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 26)
+                    HStack {
+                        Text(remaining)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 6).padding(.bottom, 5)
+                    ProgressLine(card: card)
+                }
+                .frame(width: 152, height: 86)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(HeroAnchorView(ref: heroAnchor))
+                .modifier(HeroSourceMaskModifier(bvid: card.bvid))
+                Text(card.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .frame(width: 152, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableCard)
+    }
+
+    private var remaining: String {
+        guard let p = card.progress, let d = card.duration, d > 0 else { return card.owner }
+        if p < 0 { return L("已看完") }
+        let left = max(0, d - p)
+        return left >= 3600 ? Lf("剩余 %@ 小时 %@ 分", "\(left / 3600)", "\(left / 60 % 60)") : Lf("剩余 %@ 分钟", "\(max(1, left / 60))")
+    }
+}
+
+/// High-density left-thumbnail, right-text video list row for iPhone History, Watch Later & Favorites.
+struct VideoListRow: View {
+    let card: VideoCard
+    var removeAction: ((VideoCard) -> Void)? = nil
+    var showDislike = false
+    @State private var heroAnchor = HeroAnchorRef()
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button {
+                HeroTransitionCoordinator.shared.openWithHero(card: card, sourceAnchor: heroAnchor, sourceRadius: 8, app: AppModel.shared)
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Color.clear
+                        .frame(width: 132, height: 74)
+                        .overlay(RemoteImage(url: thumbnail(card.cover, width: 320)))
+                        .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration, radius: 4) }
+                        .overlay(alignment: .bottom) { ProgressLine(card: card) }
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(HeroAnchorView(ref: heroAnchor))
+                        .modifier(HeroSourceMaskModifier(bvid: card.bvid))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(card.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 2)
+                        if !card.owner.isEmpty {
+                            Text(card.owner)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.text2)
+                                .lineLimit(1)
+                        }
+                        if let meta = metaLine {
+                            Text(meta)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.text3)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableCard)
+
+            Menu {
+                CardMenu(card: card, removeAction: removeAction, showDislike: showDislike)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var metaLine: String? {
+        var parts: [String] = []
+        if let v = card.views { parts.append(Lf("%@ 播放", formatCount(v))) }
+        if let d = card.viewedAt { parts.append(formatRelativeDate(d)) }
+        else if let d = card.pubdate { parts.append(formatRelativeDate(d)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+#endif
 
 struct LibraryRow: View {
     let cover: URL?
@@ -640,14 +886,20 @@ struct FavPopover: View {
     @State private var loading = true
 
     var body: some View {
-        MenuSurface(width: 280) {
+        MenuSurface(width: Platform.isPhone ? nil : 280) {
             MenuHeader(text: L("添加到收藏夹"))
             if loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(12)
             } else {
-                ForEach($edited) { $f in
-                    FolderRow(folder: $f)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach($edited) { $f in
+                            FolderRow(folder: $f)
+                        }
+                    }
                 }
+                .frame(maxHeight: Platform.isPhone ? 320 : 260)
+                .fixedSize(horizontal: false, vertical: true)
             }
             MenuDivider()
             HStack(spacing: 8) {
@@ -680,7 +932,7 @@ private struct FolderRow: View {
                 Spacer()
                 Text(verbatim: "\(folder.count)").font(.system(size: 12)).foregroundStyle(Theme.text3)
             }
-            .padding(.horizontal, 10).frame(height: 36)
+            .padding(.horizontal, 10).frame(height: Platform.isIOS ? 42 : 36)
             .background(hover ? Theme.menuHover : .clear, in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
         }

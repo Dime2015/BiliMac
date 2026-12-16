@@ -124,11 +124,19 @@ final class IOSAppDelegate: NSObject, UIApplicationDelegate {
         do { try HLSProxy.shared.start() } catch { log("proxy start failed: \(error)") }
         cleanStaleTempMediaFiles()
         Task { @MainActor in
+            PlatformImage.refreshDisplayColorSpace()
+            AppSettings.shared.appearance.apply()
             AudioSessionManager.shared.configureAndActivate()
             ExternalDisplayManager.shared.installLifecycleObservers()
             NowPlayingManager.shared.ensureCommandsInstalled()
         }
         return true
+    }
+
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        MainActor.assumeIsolated {
+            PhoneOrientationManager.shared.supportedMask
+        }
     }
 }
 #endif

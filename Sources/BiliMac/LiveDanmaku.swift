@@ -46,7 +46,9 @@ final class LiveDanmakuLayer {
               let (image, width, pixelScale) = Self.render(text, color: color, scale: scale) else { return }
         let W = size.width
         let speed = (W + width) / CGFloat(duration)
-        let lanes = max(1, Int(size.height * settings.danmakuArea / lh))
+        let topMargin: CGFloat = Platform.isPhone ? 24 : 4
+        let usableH = max(lh, size.height - topMargin - 8)
+        let lanes = max(1, Int(usableH * settings.danmakuArea / lh))
         // First lane whose last item has fully come in and that this one won't catch up with before it leaves.
         var lastInLane = [Item?](repeating: nil, count: lanes)
         for it in items where it.lane < lanes { lastInLane[it.lane] = it }
@@ -75,9 +77,10 @@ final class LiveDanmakuLayer {
                 if activity.active { activity.active = false }
             }
         }
+        let topMargin: CGFloat = Platform.isPhone ? 24 : 4
         for it in items {
             let x = size.width - CGFloat(now - it.start) * it.speed
-            gc.draw(Image(decorative: it.image, scale: it.pixelScale), at: CGPoint(x: x, y: CGFloat(it.lane) * it.laneHeight + 4), anchor: .topLeading)
+            gc.draw(Image(decorative: it.image, scale: it.pixelScale), at: CGPoint(x: x, y: CGFloat(it.lane) * it.laneHeight + topMargin), anchor: .topLeading)
         }
     }
 

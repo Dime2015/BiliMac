@@ -316,6 +316,17 @@ final class ImageCache {
 
     func cached(_ url: URL) -> PlatformImage? { cache.object(forKey: url as NSURL) }
 
+    var diskUsageBytes: Int {
+        session.configuration.urlCache?.currentDiskUsage ?? 0
+    }
+
+    func clearAllCaches() {
+        cache.removeAllObjects()
+        cgCache.removeAllObjects()
+        blurredCache.removeAllObjects()
+        session.configuration.urlCache?.removeAllCachedResponses()
+    }
+
     func cachedCGImage(_ url: URL) -> CGImage? {
         if let cg = cgCache.object(forKey: url as NSURL) { return cg }
         if let cg = cache.object(forKey: url as NSURL)?.platformCGImage {

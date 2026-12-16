@@ -53,12 +53,13 @@ struct VideoLayer: View {
     let player: AVPlayer
     var dynamicRange: HDRBrightness? = nil
     var enablesPiP: Bool = false
+    var aspectFill: Bool = false
 
     var body: some View {
         if enablesPiP {
-            AVKitVideoLayer(player: player, dynamicRange: dynamicRange)
+            AVKitVideoLayer(player: player, dynamicRange: dynamicRange, aspectFill: aspectFill)
         } else {
-            RawPlayerLayerView(player: player, dynamicRange: dynamicRange, enablesPiP: false)
+            RawPlayerLayerView(player: player, dynamicRange: dynamicRange, enablesPiP: false, aspectFill: aspectFill)
         }
     }
 }
@@ -66,11 +67,12 @@ struct VideoLayer: View {
 private struct AVKitVideoLayer: UIViewControllerRepresentable {
     let player: AVPlayer
     var dynamicRange: HDRBrightness? = nil
+    var aspectFill: Bool = false
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         vc.showsPlaybackControls = false
-        vc.videoGravity = .resizeAspect
+        vc.videoGravity = aspectFill ? .resizeAspectFill : .resizeAspect
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = AppSettings.shared.autoPiP
         vc.updatesNowPlayingInfoCenter = false
@@ -88,6 +90,8 @@ private struct AVKitVideoLayer: UIViewControllerRepresentable {
         if !ExternalDisplayManager.shared.isDetached(playerViewController: vc), vc.player !== player {
             vc.player = player
         }
+        let wantGravity: AVLayerVideoGravity = aspectFill ? .resizeAspectFill : .resizeAspect
+        if vc.videoGravity != wantGravity { vc.videoGravity = wantGravity }
         vc.canStartPictureInPictureAutomaticallyFromInline = AppSettings.shared.autoPiP
         applyDynamicRange(vc)
         PiPManager.shared.attach(playerViewController: vc)
@@ -121,6 +125,7 @@ private struct RawPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     var dynamicRange: HDRBrightness? = nil
     var enablesPiP: Bool = false
+    var aspectFill: Bool = false
     func makeUIView(context: Context) -> PlayerLayerUIView {
         let v = PlayerLayerUIView()
         v.bind(player: player, enablesPiP: enablesPiP)
@@ -132,6 +137,8 @@ private struct RawPlayerLayerView: UIViewRepresentable {
         apply(v)
     }
     private func apply(_ v: PlayerLayerUIView) {
+        let wantGravity: AVLayerVideoGravity = aspectFill ? .resizeAspectFill : .resizeAspect
+        if v.playerLayer.videoGravity != wantGravity { v.playerLayer.videoGravity = wantGravity }
         guard #available(iOS 26.0, *), let r = dynamicRange else { return }
         let want: CALayer.DynamicRange
         switch r {
@@ -251,8 +258,10 @@ struct PlayerSurface<Overlay: View>: View {
     var topLeading: AnyView? = nil
     /// Controls at the far top-right (fullscreen minimize / close): in the top bar, or over the picture.
     var topTrailing: AnyView? = nil
-    /// Room for the window's traffic lights at the top-left.
+    /// Room for the window's traffic lights at the top-left (or landscape Dynamic Island).
     var headerLeadingInset: CGFloat = 0
+    /// Room for the right-side safe area (landscape Dynamic Island / rounded corners).
+    var headerTrailingInset: CGFloat = 0
     /// Size the picture area to 16:9 (inline player) instead of filling the space given.
     var fitVideo = false
     /// Extra controls in the bottom bar (精选's like / coin / … buttons).
@@ -273,6 +282,10 @@ struct PlayerSurface<Overlay: View>: View {
     @ObservedObject private var settings = AppSettings.shared
     #if os(iOS)
     @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @State private var phoneAspectFill = false
+    @State private var screenLocked = false
+    @State private var lockHintVisible = false
+    @State private var zoomHintText: String?
     #endif
     @StateObject private var ui = PlayerChrome()
     @Namespace private var headerNS
@@ -288,7 +301,7 @@ struct PlayerSurface<Overlay: View>: View {
             // Full screen always uses the overlay layout: the bars fade out while you watch and come back on
             // a pointer move, a pause or a menu (the outside layout keeps them up, which isn't immersive).
             #if os(iOS)
-            if chrome == .full && settings.chromeLayout == .outside && mode == .normal { outsideBody } else { overlayBody }
+            if !Platform.isPhone && chrome == .full && settings.chromeLayout == .outside && mode == .normal { outsideBody } else { overlayBody }
             #else
             if chrome == .full && settings.chromeLayout == .outside && mode != .screenFull { outsideBody } else { overlayBody }
             #endif
@@ -296,6 +309,18 @@ struct PlayerSurface<Overlay: View>: View {
         // The player is always dark, whatever the app's appearance.
         .environment(\.colorScheme, .dark)
     }
+
+    #if os(iOS)
+    private func showZoomHint(_ text: String) {
+        withAnimation(Motion.snappy) { zoomHintText = text }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            if zoomHintText == text {
+                withAnimation(.easeOut(duration: 0.25)) { zoomHintText = nil }
+            }
+        }
+    }
+    #endif
 
     /// The pointer over the picture means it is not on the corner panel any more (the panel's own "exited" can
     /// go missing while it resizes under the pointer).
@@ -424,6 +449,14 @@ struct PlayerSurface<Overlay: View>: View {
         }
         .overlay(alignment: .topTrailing) { corner(visible: ui.visible, top: 38 + 14) }
         .animation(cardOpen ? .spring(response: 0.45, dampingFraction: 0.86) : .easeInOut(duration: 0.45), value: cardOpen)
+        .onChange(of: mode) { _, newMode in
+            #if os(iOS)
+            if newMode == .normal {
+                screenLocked = false
+                phoneAspectFill = false
+            }
+            #endif
+        }
         .onAppear {
             ui.clock = controller.clock
             ui.activity()
@@ -458,31 +491,54 @@ struct PlayerSurface<Overlay: View>: View {
     }
 
     private func topChromePlacement(in size: CGSize) -> TopChromePlacement {
-        let barHeight: CGFloat = Platform.isIOS ? 38 : 32
+        let isPhoneInline = Platform.isPhone && mode == .normal
+        let barHeight: CGFloat = isPhoneInline ? 34 : (Platform.isIOS ? 38 : 32)
         let letterbox = (mode != .normal) ? topLetterboxHeight(in: size) : 0
-        let fitsInLetterbox = letterbox >= barHeight + 8
-        let minTop: CGFloat = Platform.isIOS ? 10 : 6
+        let fitsInLetterbox = letterbox >= barHeight + 8 && topInset <= letterbox
+        let minTop: CGFloat = isPhoneInline ? 4 : (Platform.isIOS ? max(10, topInset) : 6)
         let maxTop = max(topInset, Platform.isIOS ? 24 : 20)
         let barY: CGFloat
-        if fitsInLetterbox {
-            barY = min(maxTop, max(minTop, floor((letterbox - barHeight) * 0.5)))
+        if isPhoneInline {
+            barY = topInset + 4
+        } else if fitsInLetterbox {
+            barY = max(topInset, min(maxTop, max(minTop, floor((letterbox - barHeight) * 0.5))))
         } else if letterbox > 0 {
             barY = max(topInset + 8, letterbox + 8)
         } else {
-            barY = topInset + 8
+            barY = topInset + (Platform.isPhone ? 4 : 8)
         }
-        let clearTop = max(barY + barHeight + 8, letterbox + 8)
+        let clearTop = max(barY + barHeight + (isPhoneInline ? 4 : 8), letterbox + 8)
         return TopChromePlacement(letterbox: letterbox, fitsInLetterbox: fitsInLetterbox, barY: barY, contentClearTop: clearTop)
     }
 
     @ViewBuilder private var overlayBody: some View {
+        #if os(iOS)
+        let locked = Platform.isPhone && mode != .normal && screenLocked
+        let show = chrome == .full && ui.visible && !locked
+        #else
         let show = chrome == .full && ui.visible
+        #endif
         let stripShown = chrome == .full && (settings.infoOverlay == .always || (settings.infoOverlay == .auto && show))
         #if os(iOS)
         GeometryReader { g in
+            let isPhoneInline = Platform.isPhone && mode == .normal
             let externalActive = controller.isExternalPlaybackActive || extDisplay.isExternalDirectActive
             let handshakingExternal = !externalActive && extDisplay.isHandshakingExternal
             let placement = topChromePlacement(in: g.size)
+            let dmTop: CGFloat = {
+                guard chrome == .full else { return 0 }
+                if Platform.isPhone {
+                    return show ? placement.contentClearTop : (mode != .normal ? max(topInset, 8) : 6)
+                }
+                return placement.contentClearTop
+            }()
+            let dmBottom: CGFloat = {
+                guard chrome == .full else { return 0 }
+                if Platform.isPhone {
+                    return show ? (56 + bottomInset) : (mode != .normal ? max(bottomInset, 10) : 6)
+                }
+                return 64 + bottomInset
+            }()
             ZStack {
                 if let backdrop, !externalActive {
                     backdrop
@@ -491,16 +547,42 @@ struct PlayerSurface<Overlay: View>: View {
                 } else {
                     Color.black
                 }
-                PlayerPicture(controller: controller, mode: mode)
+                PlayerPicture(controller: controller, mode: mode, aspectFill: Platform.isPhone && mode != .normal && phoneAspectFill)
                     .frame(width: g.size.width, height: g.size.height)
                 if !externalActive && !extDisplay.shouldSuppressLocalFXAndDanmaku {
-                    DanmakuOverlay(controller: controller, topInset: chrome == .full ? placement.contentClearTop : 0, bottomInset: chrome == .full ? 64 + bottomInset : 0)
+                    DanmakuOverlay(controller: controller, topInset: dmTop, bottomInset: dmBottom)
                         .frame(width: g.size.width, height: g.size.height)
                 }
-                TouchPlayerGestureLayer(controller: controller, ui: ui, allowVerticalDrag: allowVerticalControlGestures) {
-                    ui.toggleVisible()
+                if locked {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.2)) { lockHintVisible.toggle() }
+                        }
+                } else {
+                    TouchPlayerGestureLayer(
+                        controller: controller,
+                        ui: ui,
+                        allowVerticalDrag: allowVerticalControlGestures,
+                        topSafeInset: max(topInset, 12),
+                        horizontalSafeInset: max(headerLeadingInset, headerTrailingInset)
+                    ) {
+                        ui.toggleVisible()
+                    }
+                    .frame(width: g.size.width, height: g.size.height)
+                    .simultaneousGesture(
+                        MagnificationGesture()
+                            .onEnded { scale in
+                                guard Platform.isPhone, mode != .normal else { return }
+                                let wantFill = scale > 1.08 ? true : (scale < 0.92 ? false : phoneAspectFill)
+                                if wantFill != phoneAspectFill {
+                                    Haptics.impact(.light)
+                                    withAnimation(Motion.snappy) { phoneAspectFill = wantFill }
+                                    showZoomHint(wantFill ? L("铺满全屏") : L("原始比例"))
+                                }
+                            }
+                    )
                 }
-                .frame(width: g.size.width, height: g.size.height)
                 if externalActive {
                     Color.black
                     ExternalPlaybackOverlay(qualityText: controller.badge)
@@ -513,11 +595,11 @@ struct PlayerSurface<Overlay: View>: View {
                 // Scrims live under every piece of chrome, never above it. Suppress top scrim when controls fit cleanly inside the black letterbox.
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 112 + placement.barY)
+                        .frame(height: (isPhoneInline ? 56 : 112) + placement.barY)
                         .opacity((stripShown || show) && !placement.fitsInLetterbox ? 1 : 0)
                     Spacer()
                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 200 + bottomInset)
+                        .frame(height: (isPhoneInline ? 96 : 200) + bottomInset)
                         .opacity(show ? 1 : 0)
                 }
                 .frame(width: g.size.width, height: g.size.height)
@@ -536,13 +618,49 @@ struct PlayerSurface<Overlay: View>: View {
                 FlashView(controller: controller)
                     .frame(width: g.size.width, height: g.size.height)
 
+                if let zoomHintText {
+                    Text(zoomHintText)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+
+                if Platform.isPhone && mode != .normal && (show || (locked && lockHintVisible)) {
+                    HStack {
+                        Button {
+                            Haptics.impact(.light)
+                            withAnimation(Motion.snappy) {
+                                screenLocked.toggle()
+                                lockHintVisible = screenLocked
+                            }
+                        } label: {
+                            Image(systemName: screenLocked ? "lock.fill" : "lock.open")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(screenLocked ? Theme.pink : .white)
+                                .frame(width: 40, height: 40)
+                                .background(.black.opacity(0.55), in: Circle())
+                                .overlay(Circle().strokeBorder(.white.opacity(0.18)))
+                                .touchHitTarget(44)
+                        }
+                        .buttonStyle(.pressable)
+                        .padding(.leading, max(16, headerLeadingInset + 8))
+                        Spacer()
+                    }
+                    .frame(width: g.size.width, height: g.size.height)
+                    .transition(.opacity)
+                }
+
                 if chrome == .full {
-                    if settings.showStats {
+                    if settings.showStats && !locked {
                         Color.clear
                             .overlay(alignment: .topLeading) {
                                 StatsPanel(controller: controller)
-                                    .padding(.leading, 16)
-                                    .padding(.top, placement.contentClearTop)
+                                    .padding(.leading, max(16, headerLeadingInset + 8))
+                                    .padding(.top, isPhoneInline ? 8 : placement.contentClearTop)
+                                    .scaleEffect(isPhoneInline ? 0.85 : 1, anchor: .topLeading)
                             }
                             .frame(width: g.size.width, height: g.size.height)
                             .transition(.opacity)
@@ -566,7 +684,7 @@ struct PlayerSurface<Overlay: View>: View {
                         } else {
                             Spacer(minLength: 8)
                         }
-                        if settings.infoOverlay != .off {
+                        if settings.infoOverlay != .off && !isPhoneInline {
                             FirstFit(widths: overlayStripWidths, height: 26) { Color.clear }
                                 .frame(maxWidth: header != nil ? min(g.size.width * 0.36, 320) : min(g.size.width * 0.65, 520), alignment: .trailing)
                                 .layoutPriority(2)
@@ -586,14 +704,16 @@ struct PlayerSurface<Overlay: View>: View {
                                 .allowsHitTesting(show)
                         }
                     }
-                    .padding(.leading, 12 + headerLeadingInset)
-                    .padding(.trailing, 12)
+                    .padding(.leading, (isPhoneInline ? 6 : 12) + headerLeadingInset)
+                    .padding(.trailing, (isPhoneInline ? 6 : 12) + headerTrailingInset)
                     .padding(.top, placement.barY)
                     .frame(width: g.size.width, height: g.size.height, alignment: .top)
 
                     ControlsBar(controller: controller, mode: mode, onAppFull: onAppFull, onScreenFull: onScreenFull,
-                                accessory: barAccessory, solid: false, bottomInset: bottomInset, visible: show)
-                        .padding(.trailing, trailingInset)
+                                accessory: barAccessory, solid: false, bottomInset: bottomInset, visible: show,
+                                phoneAspectFill: $phoneAspectFill)
+                        .padding(.leading, headerLeadingInset)
+                        .padding(.trailing, trailingInset + headerTrailingInset)
                         .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
                         .opacity(show ? 1 : 0)
                         .allowsHitTesting(show)
@@ -610,6 +730,14 @@ struct PlayerSurface<Overlay: View>: View {
             .frame(width: g.size.width, height: g.size.height)
         }
         .clipped()
+        .onChange(of: mode) { _, newMode in
+            #if os(iOS)
+            if newMode == .normal {
+                screenLocked = false
+                phoneAspectFill = false
+            }
+            #endif
+        }
         .onAppear {
             ui.clock = controller.clock
             ui.activity()
@@ -744,6 +872,14 @@ struct PlayerSurface<Overlay: View>: View {
             case .ended: ui.pointerLeft()
             }
         }
+        .onChange(of: mode) { _, newMode in
+            #if os(iOS)
+            if newMode == .normal {
+                screenLocked = false
+                phoneAspectFill = false
+            }
+            #endif
+        }
         .onAppear {
             ui.clock = controller.clock
             ui.activity()
@@ -763,13 +899,13 @@ extension PlayerSurface where Overlay == EmptyView {
          onAppFull: (() -> Void)? = nil, onScreenFull: (() -> Void)? = nil,
          onDoubleClick: (() -> Void)? = nil, topInset: CGFloat = 0, bottomInset: CGFloat = 0, trailingInset: CGFloat = 0,
          backdrop: AnyView? = nil, header: PlayerHeader? = nil, topLeading: AnyView? = nil, topTrailing: AnyView? = nil,
-         headerLeadingInset: CGFloat = 0, fitVideo: Bool = false,
+         headerLeadingInset: CGFloat = 0, headerTrailingInset: CGFloat = 0, fitVideo: Bool = false,
          allowVerticalControlGestures: Bool = true,
          onChromeVisibleChange: ((Bool) -> Void)? = nil) {
         self.init(controller: controller, chrome: chrome, mode: mode, onAppFull: onAppFull, onScreenFull: onScreenFull,
                   onDoubleClick: onDoubleClick, topInset: topInset, bottomInset: bottomInset, trailingInset: trailingInset,
                   backdrop: backdrop, header: header, topLeading: topLeading, topTrailing: topTrailing,
-                  headerLeadingInset: headerLeadingInset, fitVideo: fitVideo,
+                  headerLeadingInset: headerLeadingInset, headerTrailingInset: headerTrailingInset, fitVideo: fitVideo,
                   allowVerticalControlGestures: allowVerticalControlGestures,
                   onChromeVisibleChange: onChromeVisibleChange) { _ in EmptyView() }
     }
@@ -1029,6 +1165,8 @@ private struct TouchPlayerGestureLayer: View {
     @ObservedObject var controller: PlayerController
     @ObservedObject var ui: PlayerChrome
     var allowVerticalDrag: Bool = true
+    var topSafeInset: CGFloat = 12
+    var horizontalSafeInset: CGFloat = 0
     let onSingleTap: () -> Void
 
     @State private var hudText: String?
@@ -1071,7 +1209,7 @@ private struct TouchPlayerGestureLayer: View {
                             .transition(.scale(scale: 0.86).combined(with: .opacity))
                     }
                 }
-                .padding(.horizontal, 42)
+                .padding(.horizontal, max(42, horizontalSafeInset + 24))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
             }
@@ -1085,7 +1223,7 @@ private struct TouchPlayerGestureLayer: View {
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(.black.opacity(0.68), in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
-                .padding(.top, 52)
+                .padding(.top, max(Platform.isPhone ? 16 : 52, topSafeInset + 10))
                 .frame(maxHeight: .infinity, alignment: .top)
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 .allowsHitTesting(false)
@@ -1486,7 +1624,25 @@ struct ControlsBar: View {
     let solid: Bool
     let bottomInset: CGFloat
     var visible: Bool = true
+    #if os(iOS)
+    var phoneAspectFill: Binding<Bool>?
+    #endif
 
+    #if os(iOS)
+    init(controller: PlayerController, mode: PlayerMode, onAppFull: (() -> Void)?, onScreenFull: (() -> Void)?,
+         accessory: AnyView? = nil, solid: Bool = false, bottomInset: CGFloat = 0, visible: Bool = true,
+         phoneAspectFill: Binding<Bool>? = nil) {
+        self.controller = controller
+        self.mode = mode
+        self.onAppFull = onAppFull
+        self.onScreenFull = onScreenFull
+        self.accessory = accessory
+        self.solid = solid
+        self.bottomInset = bottomInset
+        self.visible = visible
+        self.phoneAspectFill = phoneAspectFill
+    }
+    #else
     init(controller: PlayerController, mode: PlayerMode, onAppFull: (() -> Void)?, onScreenFull: (() -> Void)?,
          accessory: AnyView? = nil, solid: Bool = false, bottomInset: CGFloat = 0, visible: Bool = true) {
         self.controller = controller
@@ -1498,9 +1654,11 @@ struct ControlsBar: View {
         self.bottomInset = bottomInset
         self.visible = visible
     }
+    #endif
 
     var body: some View {
-        VStack(spacing: 6) {
+        let isPhoneInline = Platform.isPhone && mode == .normal
+        VStack(spacing: isPhoneInline ? 2 : 6) {
             ControlsScrubberSlot(controller: controller, visible: visible, solid: solid, heatMode: settings.heatMode)
             HStack(spacing: Platform.isIOS ? 4 : 6) {
                 ControlsPlayPauseSlot(controller: controller, visible: visible)
@@ -1509,27 +1667,27 @@ struct ControlsBar: View {
                     .layoutPriority(1)
                     .padding(.leading, Platform.isIOS ? 2 : 4)
                 if let accessory { accessory.padding(.leading, 12) }
-                // Narrow players step down progressively and fold secondary tools into ··· on iPadOS.
-                AdaptiveRow(levels: Platform.isIOS ? 7 : 5, height: Platform.isIOS ? 42 : 32) { rightControls(level: $0) }
+                // Narrow players step down progressively and fold secondary tools into ··· on iOS.
+                AdaptiveRow(levels: Platform.isIOS ? 7 : 5, height: Platform.isIOS ? 40 : 32) { rightControls(level: $0) }
                     .padding(.leading, Platform.isIOS ? 4 : 8)
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.bottom, solid ? 8 : (10 + bottomInset))
-        .padding(.top, solid ? 4 : 28)
+        .padding(.horizontal, isPhoneInline ? 10 : 14)
+        .padding(.bottom, solid ? 8 : ((isPhoneInline ? 4 : 10) + bottomInset))
+        .padding(.top, solid ? 4 : (isPhoneInline ? 8 : 28))
         // No background here even when solid: an opaque bar would turn the heat curve, which pokes
         // up over the picture, black. The outside layout paints black behind the whole player.
         .contentShape(Rectangle())
-        .floatingPanel(id: "bar-enhance-\(ObjectIdentifier(controller).hashValue)", isPresented: $showEnhancements, placement: .above(.trailing)) {
+        .floatingPanel(id: "bar-enhance-\(ObjectIdentifier(controller).hashValue)", isPresented: $showEnhancements, placement: .above(.trailing), phoneSheet: true) {
             EnhancementPanel(controller: controller).environment(\.colorScheme, .dark)
         }
         #if os(iOS)
         .topPullExcluded()
-        .floatingPanel(id: "bar-danmaku-settings-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuPanel, placement: .above(.trailing)) {
+        .floatingPanel(id: "bar-danmaku-settings-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuPanel, placement: .above(.trailing), phoneSheet: true) {
             DanmakuPanel().environment(\.colorScheme, .dark)
         }
-        .floatingPanel(id: "bar-danmaku-send-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuSend, placement: .above(.trailing)) {
+        .floatingPanel(id: "bar-danmaku-send-\(ObjectIdentifier(controller).hashValue)", isPresented: $showDanmakuSend, placement: .above(.trailing), phoneSheet: true) {
             DanmakuComposer(controller: controller) { showDanmakuSend = false }.environment(\.colorScheme, .dark)
         }
         #endif
@@ -1559,7 +1717,7 @@ struct ControlsBar: View {
             if level < 1 {
                 ChromeIcon(icon: "chart.xyaxis.line", help: L("统计信息 I"), active: settings.showStats, barCompact: true) { settings.showStats.toggle() }
             }
-            if level < 3 {
+            if level < 3 && (!Platform.isPhone || extDisplay.isAnyExternalDisplayConnected || extDisplay.isExternalDirectActive) {
                 ChromeIcon(icon: "tv.and.mediabox", help: L("外接屏独立窗口"), active: extDisplay.isExternalDirectActive, barCompact: true) {
                     toggleExternalOutput()
                 }
@@ -1576,10 +1734,12 @@ struct ControlsBar: View {
             if level >= 1 {
                 PlayerOverflowButton(
                     controller: controller,
+                    mode: mode,
                     level: level,
                     showEnhancements: $showEnhancements,
                     showDanmakuPanel: $showDanmakuPanel,
                     showDanmakuSend: $showDanmakuSend,
+                    phoneAspectFill: phoneAspectFill,
                     onExternalToggle: { toggleExternalOutput() }
                 )
             }
@@ -1621,10 +1781,12 @@ struct ControlsBar: View {
 #if os(iOS)
 private struct PlayerOverflowButton: View {
     @ObservedObject var controller: PlayerController
+    let mode: PlayerMode
     let level: Int
     @Binding var showEnhancements: Bool
     @Binding var showDanmakuPanel: Bool
     @Binding var showDanmakuSend: Bool
+    var phoneAspectFill: Binding<Bool>?
     let onExternalToggle: () -> Void
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var pip = PiPManager.shared
@@ -1635,8 +1797,8 @@ private struct PlayerOverflowButton: View {
         ChromeIcon(icon: "ellipsis", help: L("更多"), active: open, barCompact: true) {
             withAnimation(Motion.pop) { open.toggle() }
         }
-        .floatingPanel(id: "more-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.trailing)) {
-            MenuSurface(width: 248) {
+        .floatingPanel(id: "more-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.trailing), phoneSheet: true) {
+            MenuSurface(width: Platform.isPhone ? nil : 248) {
                 if level >= 4 {
                     MenuHeader(text: L("播放速度"))
                     HStack(spacing: 4) {
@@ -1647,19 +1809,59 @@ private struct PlayerOverflowButton: View {
                                 open = false
                             } label: {
                                 Text(String(format: "%gx", r))
-                                    .font(.system(size: 11.5, weight: selected ? .bold : .medium, design: .monospaced))
+                                    .font(.system(size: 12, weight: selected ? .bold : .medium, design: .monospaced))
                                     .foregroundStyle(selected ? .white : Theme.text2)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 28)
+                                    .frame(height: Platform.isPhone ? 36 : 28)
                                     .background(selected ? Theme.pink : Theme.text.opacity(0.08),
-                                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                             .buttonStyle(.pressable)
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 6)
                     MenuDivider()
+                }
+                if level >= 6, let options = controller.info?.options, !options.isEmpty {
+                    MenuHeader(text: L("清晰度"))
+                    ForEach(options) { o in
+                        MenuRow(title: o.label,
+                                detail: o.available ? nil : (o.qn > 80 ? L("大会员") : L("需登录")),
+                                selected: controller.video?.id == o.qn,
+                                enabled: o.available) {
+                            controller.setQuality(o.qn)
+                            open = false
+                        }
+                    }
+                    MenuDivider()
+                }
+                if level >= 6 {
+                    MenuRow(title: settings.danmakuOn ? L("关闭弹幕") : L("开启弹幕"),
+                            icon: settings.danmakuOn ? "text.bubble.fill" : "text.bubble",
+                            selected: settings.danmakuOn) {
+                        settings.danmakuOn.toggle()
+                        open = false
+                    }
+                }
+                if level >= 3, let info = controller.info, info.flac != nil || info.dolby != nil {
+                    let kind = controller.audioKind
+                    let dolby = kind == .dolby || (kind == .standard && (info.flac == nil || (settings.audioPref == .dolby && info.dolby != nil)))
+                    let active = kind != .standard
+                    MenuRow(title: dolby ? L("杜比全景声") : L("Hi-Res 无损音轨"),
+                            icon: dolby ? "hifispeaker.2.fill" : "waveform",
+                            selected: active) {
+                        if active { settings.audioPref = .standard } else { settings.audioPref = dolby ? .dolby : .hiRes }
+                        open = false
+                    }
+                }
+                if Platform.isPhone, mode != .normal, let fill = phoneAspectFill {
+                    MenuRow(title: fill.wrappedValue ? L("恢复原始比例") : L("铺满全面屏"),
+                            icon: fill.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            selected: fill.wrappedValue) {
+                        fill.wrappedValue.toggle()
+                        open = false
+                    }
                 }
                 MenuRow(title: L("画质与音效增强"), icon: "sparkles",
                         selected: !controller.enhancementBadges().isEmpty) {
@@ -1678,9 +1880,11 @@ private struct PlayerOverflowButton: View {
                     settings.showStats.toggle()
                     open = false
                 }
-                MenuRow(title: L("外接屏独立窗口"), icon: "tv.and.mediabox", selected: extDisplay.isExternalDirectActive) {
-                    open = false
-                    onExternalToggle()
+                if !Platform.isPhone || extDisplay.isAnyExternalDisplayConnected || extDisplay.isExternalDirectActive {
+                    MenuRow(title: L("外接屏独立窗口"), icon: "tv.and.mediabox", selected: extDisplay.isExternalDirectActive) {
+                        open = false
+                        onExternalToggle()
+                    }
                 }
                 if pip.isPossible {
                     MenuRow(title: L("画中画"), icon: pip.isActive ? "pip.exit" : "pip.enter", selected: pip.isActive) {
@@ -1699,7 +1903,7 @@ private struct PlayerOverflowButton: View {
                         Spacer()
                     }
                     .padding(.horizontal, 10)
-                    .frame(height: 36)
+                    .frame(height: 40)
                 }
             }
             .environment(\.colorScheme, .dark)
@@ -1750,9 +1954,11 @@ private struct PickerPill: View {
         }
         .foregroundStyle(accent ? Theme.pink : .white)
         .padding(.horizontal, 10)
-        .frame(height: 26)
+        .frame(height: Platform.isIOS ? 30 : 26)
         .background(.white.opacity(0.14), in: Capsule())
         .contentShape(Capsule())
+        .frame(minHeight: Platform.isIOS ? 40 : 26)
+        .contentShape(Rectangle())
     }
 }
 
@@ -1767,8 +1973,8 @@ struct QualityPicker: View {
         // A single-file clip comes in one quality only.
         .disabled(controller.info == nil && controller.clipQuality != nil)
         .help(L("清晰度"))
-        .floatingPanel(id: "quality-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center)) {
-            MenuSurface(width: 230) {
+        .floatingPanel(id: "quality-\(ObjectIdentifier(controller).hashValue)", isPresented: $open, placement: .above(.center), phoneSheet: true) {
+            MenuSurface(width: Platform.isPhone ? nil : 230) {
                 MenuHeader(text: controller.manualQuality ? L("清晰度 · 手动选择") : Lf("清晰度 · 按「%@」策略自动选择", "\(AppSettings.shared.qualityPreset.label)"))
                 ForEach(controller.info?.options ?? []) { o in
                     MenuRow(title: o.label, detail: o.available ? nil : (o.qn > 80 ? L("大会员") : L("需登录")),
@@ -2172,11 +2378,12 @@ struct Scrubber: View {
                 if style == .player, let x = dragX ?? hover, duration > 0 {
                     let t = Double(min(max(x / w, 0), 1)) * duration
                     let thumb = preview?(t)
-                    let width: CGFloat = thumb == nil ? 60 : 176
+                    let width: CGFloat = thumb == nil ? 60 : (Platform.isPhone && w < 500 ? 112 : 176)
+                    let thumbH: CGFloat = Platform.isPhone && w < 500 ? 63 : 99
                     VStack(spacing: 4) {
                         if let thumb {
                             Image(platformImage: thumb).resizable().aspectRatio(16 / 9, contentMode: .fill)
-                                .frame(width: 176, height: 99)
+                                .frame(width: width, height: thumbH)
                                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
                                 .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
@@ -2261,7 +2468,8 @@ struct StatsPanel: View {
                     Spacer()
                     if closable {
                         Button { settings.showStats = false } label: {
-                            Text(L("按 I 关闭")).font(.system(size: 11)).foregroundStyle(Theme.text3)
+                            Text(Platform.isIOS ? L("关闭") : L("按 I 关闭")).font(.system(size: 11)).foregroundStyle(Theme.text3)
+                                .touchHitTarget(Platform.isIOS ? 36 : 0)
                         }
                         .buttonStyle(.pressable)
                     }

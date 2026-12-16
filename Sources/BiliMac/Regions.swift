@@ -256,23 +256,27 @@ struct RegionTags: View {
 
     var body: some View {
         #if os(iOS)
-        let cols = [GridItem(.adaptive(minimum: 78), spacing: 8)]
-        LazyVGrid(columns: cols, spacing: 8) {
-            ForEach(Region.main) { r in
-                RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
-            }
-            RegionPill(title: L("更多"), chevron: true, active: showMore) { showMore.toggle() }
-                .popover(isPresented: $showMore, arrowEdge: .bottom) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 3), spacing: 8) {
-                        ForEach(Region.more) { r in
-                            RegionPill(title: r.name) {
-                                showMore = false
-                                AppModel.shared.go(.region(r.id))
+        if Platform.isPhone {
+            phoneRegionBar
+        } else {
+            let cols = [GridItem(.adaptive(minimum: 78), spacing: 8)]
+            LazyVGrid(columns: cols, spacing: 8) {
+                ForEach(Region.main) { r in
+                    RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
+                }
+                RegionPill(title: L("更多"), chevron: true, active: showMore) { showMore.toggle() }
+                    .popover(isPresented: $showMore, arrowEdge: .bottom) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 3), spacing: 8) {
+                            ForEach(Region.more) { r in
+                                RegionPill(title: r.name) {
+                                    showMore = false
+                                    AppModel.shared.go(.region(r.id))
+                                }
                             }
                         }
+                        .padding(14)
                     }
-                    .padding(14)
-                }
+            }
         }
         #else
         VStack(spacing: 8) {
@@ -334,6 +338,89 @@ struct RegionPill: View {
     }
 }
 
+#if os(iOS)
+private extension RegionTags {
+    var phoneRegionBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Region.main) { r in
+                        Button { AppModel.shared.go(.region(r.id)) } label: {
+                            Text(r.name)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.text)
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                                .background(Theme.text.opacity(0.06), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Theme.text.opacity(0.06)))
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Button { showMore = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(L("全部"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(Theme.pink)
+                .padding(.horizontal, 11)
+                .frame(height: 34)
+                .background(Theme.pink.opacity(0.12), in: Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .fixedSize()
+        }
+        .sheet(isPresented: $showMore) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text(L("热门分区"))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(Region.main) { r in
+                                RegionPill(title: r.name) {
+                                    showMore = false
+                                    AppModel.shared.go(.region(r.id))
+                                }
+                            }
+                        }
+                        Text(L("更多分区"))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                            .padding(.top, 4)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(Region.more) { r in
+                                RegionPill(title: r.name) {
+                                    showMore = false
+                                    AppModel.shared.go(.region(r.id))
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+                .background(Theme.panel.ignoresSafeArea())
+                .navigationTitle(L("全部分区"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L("完成")) { showMore = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+#endif
+
 // MARK: - Region page
 
 struct RegionPage: View {
@@ -354,20 +441,41 @@ private struct RegionHeader<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L("分区")).font(.system(size: 13, weight: .bold))
-            Text(region.name).font(.system(size: Platform.isIOS ? 32 : 48, weight: .black)).lineLimit(1)
-            HStack(spacing: 10) {
-                accessory()
-                Spacer()
-                Button { Platform.openURL(region.webURL) } label: {
-                    Label(L("在浏览器中打开"), systemImage: "arrow.up.right.square").font(.system(size: 12.5, weight: .medium))
+        VStack(alignment: .leading, spacing: Platform.isPhone ? 10 : 8) {
+            if Platform.isPhone {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(region.name)
+                        .font(.system(size: 24, weight: .black))
+                        .lineLimit(1)
+                    Spacer()
+                    Button { Platform.openURL(region.webURL) } label: {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text2)
+                            .touchHitTarget(44)
+                    }
+                    .buttonStyle(.pressable)
                 }
-                .buttonStyle(.pressable)
-                .foregroundStyle(Theme.text2)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        accessory()
+                    }
+                }
+            } else {
+                Text(L("分区")).font(.system(size: 13, weight: .bold))
+                Text(region.name).font(.system(size: Platform.isIOS ? 32 : 48, weight: .black)).lineLimit(1)
+                HStack(spacing: 10) {
+                    accessory()
+                    Spacer()
+                    Button { Platform.openURL(region.webURL) } label: {
+                        Label(L("在浏览器中打开"), systemImage: "arrow.up.right.square").font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(.pressable)
+                    .foregroundStyle(Theme.text2)
+                }
             }
         }
-        .padding(.top, 18)
+        .padding(.top, Platform.isPhone ? 8 : 18)
         .padding(.bottom, 6)
     }
 }
@@ -382,7 +490,7 @@ private struct VideoRegionPage: View {
 
     private var pagePadH: CGFloat {
         #if os(iOS)
-        return tier == .landscape ? 24 : 16
+        return Platform.isPhone ? 12 : (tier == .landscape ? 24 : 16)
         #else
         return 24
         #endif
@@ -412,22 +520,26 @@ private struct VideoRegionPage: View {
             .id(mode)
             #else
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Platform.isPhone ? 14 : 18) {
                     RegionHeader(region: region) {
                         SlidingChips(options: modes.map { ($0, $0.title) }, selection: $mode, style: .white)
-                        Button { Task { await list.reload() } } label: {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold))
+                        if !Platform.isPhone {
+                            Button { Task { await list.reload() } } label: {
+                                Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold))
+                                    .touchHitTarget(44)
+                            }
+                            .buttonStyle(.pressable)
+                            .foregroundStyle(Theme.text2)
+                            .keyboardShortcut("r", modifiers: .command)
+                            .help(L("刷新 ⌘R"))
                         }
-                        .buttonStyle(.pressable)
-                        .foregroundStyle(Theme.text2)
-                        .keyboardShortcut("r", modifiers: .command)
-                        .help(L("刷新 ⌘R"))
                     }
                     ShelfGrid(list: list, ranked: mode == .ranking).padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
                 .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
+            .refreshable { await list.reload() }
             .id(mode)
             #endif
         }
@@ -445,7 +557,7 @@ private struct SeasonPage: View {
 
     private var pagePadH: CGFloat {
         #if os(iOS)
-        return tier == .landscape ? 24 : 16
+        return Platform.isPhone ? 12 : (tier == .landscape ? 24 : 16)
         #else
         return 24
         #endif
@@ -457,7 +569,7 @@ private struct SeasonPage: View {
         let list = SeasonList.shared(type: type, order: order)
         MainPanel(tint: region.tint) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Platform.isPhone ? 14 : 18) {
                     RegionHeader(region: region) {
                         SlidingChips(options: SeasonOrder.allCases.map { ($0, $0.title) }, selection: $order, style: .white)
                     }
@@ -466,6 +578,7 @@ private struct SeasonPage: View {
                 .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
+            .refreshable { await list.reload() }
             .id(order)
         }
     }

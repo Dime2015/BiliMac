@@ -586,6 +586,7 @@ struct LivePage: View {
     @State private var hover = false
     @State private var lastMove = Date()
     @State private var draft = ""
+    @State private var autoFollowChat = true
     private var app: AppModel { AppModel.shared }
 
     init(roomId: Int) { _live = StateObject(wrappedValue: LiveController(roomId: roomId)) }
@@ -614,23 +615,25 @@ struct LivePage: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
-                        chatPanel
+                        chatPanel(showHeader: true)
                             .frame(width: panelWidth)
                             .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
                     }
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: Platform.isPhone ? 0 : 10) {
                         inlinePlayer
                         if let i = live.info {
                             header(i)
                                 .padding(.horizontal, 12)
+                                .padding(.vertical, Platform.isPhone ? 10 : 0)
                         }
                         SlidingChips(options: CompactTab.allCases.map { ($0, L($0.rawValue)) }, selection: $compactTab)
                             .padding(.horizontal, 12)
+                            .padding(.bottom, Platform.isPhone ? 8 : 0)
                         Group {
                             switch compactTab {
                             case .chat:
-                                chatPanel
+                                chatPanel(showHeader: !Platform.isPhone)
                             case .info:
                                 ScrollView {
                                     if let i = live.info {
@@ -654,6 +657,7 @@ struct LivePage: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Platform.isIOS ? 0 : 10, style: .continuous))
                     }
+                    .background(Platform.isPhone ? Theme.panel : Color.clear)
                 }
             }
         }
@@ -664,13 +668,29 @@ struct LivePage: View {
             scheduleControlsHide()
             #endif
         }
-        .onDisappear { live.stop() }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $fullScreen) {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                player(inFullScreen: true)
+        .onDisappear {
+            live.stop()
+            #if os(iOS)
+            if fullScreen {
+                fullScreen = false
+                PhoneOrientationManager.shared.setLandscapeFullscreen(false)
             }
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: fullScreen) { _, isFull in
+            PhoneOrientationManager.shared.setLandscapeFullscreen(isFull)
+        }
+        .fullScreenCover(isPresented: $fullScreen) {
+            GeometryReader { safeGeo in
+                let safe = safeGeo.safeAreaInsets
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    player(inFullScreen: true, safeInsets: safe)
+                }
+                .ignoresSafeArea()
+            }
+            .statusBarHidden(true)
             .environment(\.colorScheme, .dark)
         }
         #endif
@@ -681,12 +701,12 @@ struct LivePage: View {
         if fullScreen {
             Color.black
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Platform.isPhone ? 0 : 10, style: .continuous))
         } else {
-            player(inFullScreen: false)
+            player(inFullScreen: false, safeInsets: .init())
         }
         #else
-        player(inFullScreen: false)
+        player(inFullScreen: false, safeInsets: .init())
         #endif
     }
 
@@ -708,7 +728,7 @@ struct LivePage: View {
         #endif
     }
 
-    private func player(inFullScreen: Bool) -> some View {
+    private func player(inFullScreen: Bool, safeInsets: EdgeInsets = .init()) -> some View {
         #if os(iOS)
         let visible = showControls
         #else
@@ -736,23 +756,25 @@ struct LivePage: View {
             PictureClickLayer(onDoubleClick: { NSApp.keyWindow?.toggleFullScreen(nil) })
             #endif
             if let e = live.error {
-                VStack(spacing: 10) {
-                    if let c = live.info?.cover {
-                        RemoteImage(url: thumbnail(c, width: 640), contentMode: .fill).frame(width: 320, height: 180)
+                VStack(spacing: 8) {
+                    if let c = live.info?.cover, !Platform.isPhone || inFullScreen {
+                        RemoteImage(url: thumbnail(c, width: 640), contentMode: .fill)
+                            .frame(width: Platform.isPhone ? 180 : 320, height: Platform.isPhone ? 101 : 180)
                             .clipShape(RoundedRectangle(cornerRadius: 8)).opacity(0.6)
                     }
-                    Text(e).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    Text(e).font(.system(size: Platform.isPhone ? 13.5 : 15, weight: .bold)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center).padding(.horizontal, 16)
                 }
             } else if live.stream == nil {
                 ProgressView().controlSize(.large).tint(.white)
             }
-            controls(inFullScreen: inFullScreen)
+            controls(inFullScreen: inFullScreen, safeInsets: safeInsets)
                 .opacity(visible ? 1 : 0)
                 .allowsHitTesting(visible)
                 .animation(.easeOut(duration: 0.2), value: visible)
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: inFullScreen ? 0 : 10, style: .continuous))
+        .modifier(LivePlayerAspectModifier(inFullScreen: inFullScreen))
+        .clipShape(RoundedRectangle(cornerRadius: (inFullScreen || Platform.isPhone) ? 0 : 10, style: .continuous))
         .onContinuousHover { phase in
             switch phase {
             case .active: hover = true; lastMove = Date()
@@ -762,20 +784,42 @@ struct LivePage: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func controls(inFullScreen: Bool) -> some View {
-        VStack {
+    private func controls(inFullScreen: Bool, safeInsets: EdgeInsets) -> some View {
+        let hPad: CGFloat = inFullScreen ? max(14, max(safeInsets.leading, safeInsets.trailing)) : 12
+        let topPad: CGFloat = inFullScreen ? max(10, safeInsets.top) : 8
+        let bottomPad: CGFloat = inFullScreen ? max(10, safeInsets.bottom) : (Platform.isIOS ? 4 : 10)
+        return VStack {
             HStack(spacing: 8) {
+                #if os(iOS)
+                Button {
+                    if inFullScreen {
+                        fullScreen = false
+                    } else {
+                        app.goBack()
+                    }
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .background(.black.opacity(0.35), in: Circle())
+                        .touchHitTarget(44)
+                }
+                .buttonStyle(.pressable)
+                #endif
                 HStack(spacing: 4) {
                     Circle().fill(.white).frame(width: 6, height: 6)
                     Text(L("直播中")).font(.system(size: 11.5, weight: .bold))
                 }
                 .padding(.horizontal, 8).padding(.vertical, 3).background(Theme.pink, in: Capsule())
-                if !live.watched.isEmpty { Text(live.watched).font(.system(size: 12, weight: .semibold)) }
+                if !live.watched.isEmpty { Text(live.watched).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
                 Spacer()
             }
-            .padding(12)
+            .padding(.horizontal, hPad)
+            .padding(.top, topPad)
+            .padding(.bottom, 8)
+            .background(LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom))
             Spacer()
-            HStack(spacing: 10) {
+            HStack(spacing: Platform.isPhone && !inFullScreen ? 4 : 10) {
                 Button { live.togglePlay() } label: {
                     Image(systemName: live.playing ? "pause.fill" : "play.fill").font(.system(size: 16))
                         .frame(width: 30, height: 30)
@@ -793,6 +837,7 @@ struct LivePage: View {
                         }
                     } label: {
                         Text(s.qualities.first { $0.qn == s.qn }?.name ?? L("画质")).font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
                             .touchHitTarget(44)
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -805,26 +850,57 @@ struct LivePage: View {
                 .buttonStyle(.pressable)
                 .help(L("弹幕 D"))
                 #if os(iOS)
-                Button {
-                    extDisplay.send(.userResumedExternalOutput)
-                    extDisplay.send(.userRequestedCinemaRemote)
-                } label: {
-                    Image(systemName: "tv.and.mediabox").font(.system(size: 15))
-                        .foregroundStyle(extDisplay.isExternalDirectActive ? Theme.pink : .white)
-                        .touchHitTarget(44)
-                }
-                .buttonStyle(.pressable)
-                .help(L("外接屏独立窗口"))
-                AirPlayRouteButton()
-                    .frame(width: 36, height: 44)
-                if pip.isPossible {
-                    Button { PiPManager.shared.toggle() } label: {
-                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter").font(.system(size: 15))
-                            .foregroundStyle(pip.isActive ? Theme.pink : .white)
+                if Platform.isPhone && !inFullScreen {
+                    // Compact phone inline bar: collapse secondary output actions into a single overflow menu.
+                    Menu {
+                        if pip.isPossible {
+                            Button { PiPManager.shared.toggle() } label: {
+                                Label(pip.isActive ? L("退出画中画") : L("画中画"), systemImage: pip.isActive ? "pip.exit" : "pip.enter")
+                            }
+                        }
+                        if extDisplay.isAnyExternalDisplayConnected || extDisplay.isExternalDirectActive {
+                            Button {
+                                extDisplay.send(.userResumedExternalOutput)
+                                extDisplay.send(.userRequestedCinemaRemote)
+                            } label: {
+                                Label(L("外接屏独立窗口"), systemImage: "tv.and.mediabox")
+                            }
+                        }
+                        if let i = live.info {
+                            Button { Platform.openURL(URL(string: "https://live.bilibili.com/\(i.roomId)")!) } label: {
+                                Label(L("在浏览器中打开"), systemImage: "safari")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 16))
                             .touchHitTarget(44)
                     }
-                    .buttonStyle(.pressable)
-                    .help(L("画中画"))
+                    .menuStyle(.borderlessButton)
+                } else {
+                    if !Platform.isPhone || extDisplay.isAnyExternalDisplayConnected || extDisplay.isExternalDirectActive {
+                        Button {
+                            extDisplay.send(.userResumedExternalOutput)
+                            extDisplay.send(.userRequestedCinemaRemote)
+                        } label: {
+                            Image(systemName: "tv.and.mediabox").font(.system(size: 15))
+                                .foregroundStyle(extDisplay.isExternalDirectActive ? Theme.pink : .white)
+                                .touchHitTarget(44)
+                        }
+                        .buttonStyle(.pressable)
+                        .help(L("外接屏独立窗口"))
+                    }
+                    AirPlayRouteButton()
+                        .frame(width: 36, height: 44)
+                    if pip.isPossible {
+                        Button { PiPManager.shared.toggle() } label: {
+                            Image(systemName: pip.isActive ? "pip.exit" : "pip.enter").font(.system(size: 15))
+                                .foregroundStyle(pip.isActive ? Theme.pink : .white)
+                                .touchHitTarget(44)
+                        }
+                        .buttonStyle(.pressable)
+                        .help(L("画中画"))
+                    }
                 }
                 Button { fullScreen.toggle() } label: {
                     Image(systemName: inFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -844,44 +920,85 @@ struct LivePage: View {
                 #endif
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, Platform.isIOS ? 4 : 10)
+            .padding(.horizontal, hPad)
+            .padding(.top, 6)
+            .padding(.bottom, bottomPad)
             .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
         }
         .foregroundStyle(.white)
     }
 
-    private func header(_ i: LiveRoomInfo) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Button { app.go(.space(i.uid)) } label: { Avatar(url: i.face, size: Platform.isIOS ? 44 : 52) }
+    @ViewBuilder private func header(_ i: LiveRoomInfo) -> some View {
+        if Platform.isPhone {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(i.title)
+                    .font(.system(size: 15.5, weight: .bold))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button { app.go(.space(i.uid)) } label: {
+                        HStack(spacing: 8) {
+                            Avatar(url: i.face, size: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(i.uname)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                    .lineLimit(1)
+                                Text([i.area, live.watched, i.started.map { Lf("开播 %@", liveSince($0)) } ?? ""]
+                                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Theme.text3)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 8)
+                    Button { live.toggleFollow() } label: {
+                        Text(live.following == true ? L("已关注") : L("+ 关注"))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(live.following == true ? Theme.text2 : Theme.onPrimary)
+                            .padding(.horizontal, 14).frame(height: 34)
+                            .background(live.following == true ? Theme.chip : Theme.primary, in: Capsule())
+                            .touchHitTarget(44)
+                    }
+                    .buttonStyle(.pressable)
+                    .fixedSize()
+                }
+            }
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                Button { app.go(.space(i.uid)) } label: { Avatar(url: i.face, size: Platform.isIOS ? 44 : 52) }
+                    .buttonStyle(.pressable)
+                    .help(L("查看 UP 主主页"))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(i.title).font(.system(size: Platform.isIOS ? 16 : 19, weight: .bold)).lineLimit(2)
+                    HStack(spacing: 0) {
+                        OwnerLink(name: i.uname, mid: i.uid, font: .system(size: 13.5, weight: .semibold), color: Theme.text2, allowTapOnIOS: true)
+                        Text([i.area, live.watched, i.started.map { Lf("开播 %@", liveSince($0)) } ?? ""]
+                            .filter { !$0.isEmpty }.map { " · " + $0 }.joined())
+                            .font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
+                    }
+                }
+                Spacer()
+                Button { live.toggleFollow() } label: {
+                    VStack(spacing: 1) {
+                        Text(live.following == true ? L("已关注") : L("+ 关注")).font(.system(size: 13, weight: .bold))
+                        if i.fans > 0 { Text(Lf("%@粉丝", formatCount(i.fans))).font(.system(size: 10.5)).opacity(0.8) }
+                    }
+                    .foregroundStyle(live.following == true ? Theme.text2 : Theme.onPrimary)
+                    .padding(.horizontal, 16).frame(height: 40)
+                    .background(live.following == true ? Theme.chip : Theme.primary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
                 .buttonStyle(.pressable)
-                .help(L("查看 UP 主主页"))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(i.title).font(.system(size: Platform.isIOS ? 16 : 19, weight: .bold)).lineLimit(2)
-                HStack(spacing: 0) {
-                    OwnerLink(name: i.uname, mid: i.uid, font: .system(size: 13.5, weight: .semibold), color: Theme.text2, allowTapOnIOS: true)
-                    Text([i.area, live.watched, i.started.map { Lf("开播 %@", liveSince($0)) } ?? ""]
-                        .filter { !$0.isEmpty }.map { " · " + $0 }.joined())
-                        .font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
+                Button { Platform.openURL(URL(string: "https://live.bilibili.com/\(i.roomId)")!) } label: {
+                    Image(systemName: "safari").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+                        .frame(width: 32, height: 32).background(Theme.chip, in: Circle())
+                        .touchHitTarget(44)
                 }
+                .buttonStyle(.pressable)
+                .help(L("在浏览器中打开"))
             }
-            Spacer()
-            Button { live.toggleFollow() } label: {
-                VStack(spacing: 1) {
-                    Text(live.following == true ? L("已关注") : L("+ 关注")).font(.system(size: 13, weight: .bold))
-                    if i.fans > 0 { Text(Lf("%@粉丝", formatCount(i.fans))).font(.system(size: 10.5)).opacity(0.8) }
-                }
-                .foregroundStyle(live.following == true ? Theme.text2 : Theme.onPrimary)
-                .padding(.horizontal, 16).frame(height: 40)
-                .background(live.following == true ? Theme.chip : Theme.primary, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            .buttonStyle(.pressable)
-            Button { Platform.openURL(URL(string: "https://live.bilibili.com/\(i.roomId)")!) } label: {
-                Image(systemName: "safari").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
-                    .frame(width: 32, height: 32).background(Theme.chip, in: Circle())
-                    .touchHitTarget(44)
-            }
-            .buttonStyle(.pressable)
-            .help(L("在浏览器中打开"))
         }
     }
 
@@ -918,35 +1035,66 @@ struct LivePage: View {
         return m >= 60 ? Lf("%@ 小时 %@ 分", "\(m / 60)", "\(m % 60)") : Lf("%@ 分钟", "\(m)")
     }
 
-    private var chatPanel: some View {
+    private func chatPanel(showHeader: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L("弹幕")).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+            if showHeader {
+                Text(L("弹幕")).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+            }
             ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ChatLines(store: live.chatStore)
-                        Color.clear.frame(height: 1).id("end")
+                ZStack(alignment: .bottomTrailing) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ChatLines(store: live.chatStore)
+                            Color.clear
+                                .frame(height: 1)
+                                .id("end")
+                                .onAppear { autoFollowChat = true }
+                                .onDisappear { autoFollowChat = false }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, showHeader ? 0 : 8)
                     }
-                    .padding(.horizontal, 14)
+                    .defaultScrollAnchor(.bottom)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onReceive(live.chatStore.$items) { _ in
+                        if autoFollowChat {
+                            proxy.scrollTo("end", anchor: .bottom)
+                        }
+                    }
+                    if !autoFollowChat {
+                        Button {
+                            autoFollowChat = true
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                        } label: {
+                            Label(L("回到最新"), systemImage: "arrow.down")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(Theme.pink, in: Capsule())
+                                .shadow(color: Theme.shadow, radius: 8, y: 2)
+                        }
+                        .buttonStyle(.pressable)
+                        .padding(12)
+                    }
                 }
-                .defaultScrollAnchor(.bottom)
-                .onReceive(live.chatStore.$items) { _ in proxy.scrollTo("end", anchor: .bottom) }
             }
             Divider().opacity(0.4)
             if app.account.loggedIn {
                 HStack(spacing: 8) {
                     TextField(L("发个弹幕"), text: $draft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 10).frame(height: 32)
-                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .font(.system(size: Platform.isIOS ? 14 : 13))
+                        .padding(.horizontal, 12).frame(height: Platform.isIOS ? 38 : 32)
+                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                         .onSubmit { send() }
                     Button(L("发送")) { send() }
                         .buttonStyle(.pressable)
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(draft.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.text3 : Theme.pink)
+                        .touchHitTarget(44)
                         .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .padding(10)
+                .padding(.horizontal, 10).padding(.vertical, 6)
             } else {
                 Button { app.showLogin = true } label: {
                     Text(L("登录后才能发弹幕")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text2)
@@ -1104,6 +1252,17 @@ private struct StickerBelow: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+private struct LivePlayerAspectModifier: ViewModifier {
+    let inFullScreen: Bool
+    func body(content: Content) -> some View {
+        if inFullScreen {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            content.aspectRatio(16 / 9, contentMode: .fit)
         }
     }
 }

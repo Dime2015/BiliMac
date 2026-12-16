@@ -28,7 +28,8 @@ targets:
         CFBundleDisplayName: BiliMac
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIBackgroundModes:
           - audio
         UIFileSharingEnabled: true
@@ -37,15 +38,16 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSPhotoLibraryAddUsageDescription: 保存登录二维码到相册以便使用哔哩哔哩 App 扫码登录
         LSApplicationQueriesSchemes:
           - shortcuts
+          - bilibili
         CFBundleURLTypes:
           - CFBundleURLName: io.github.dime2015.BiliMac
             CFBundleURLSchemes:
               - bilimac
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
@@ -58,8 +60,8 @@ targets:
         PRODUCT_NAME: BiliMac
         PRODUCT_BUNDLE_IDENTIFIER: io.github.dime2015.BiliMac
         MARKETING_VERSION: "1.3.0"
-        CURRENT_PROJECT_VERSION: "31"
-        TARGETED_DEVICE_FAMILY: "2"
+        CURRENT_PROJECT_VERSION: "32"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
@@ -75,6 +77,7 @@ targets:
       - sdk: QuartzCore.framework
       - sdk: CoreImage.framework
       - sdk: Network.framework
+      - sdk: WebKit.framework
   BiliMac:
     type: application
     platform: macOS

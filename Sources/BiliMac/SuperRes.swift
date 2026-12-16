@@ -965,6 +965,7 @@ struct PlayerPicture: View {
     @ObservedObject var controller: PlayerController
     var mode: PlayerMode = .normal
     var enablesPiP: Bool = true
+    var aspectFill: Bool = false
     @ObservedObject private var settings = AppSettings.shared
     #if os(iOS)
     @ObservedObject private var pip = PiPManager.shared
@@ -989,8 +990,12 @@ struct PlayerPicture: View {
             // Only when the picture is drawn noticeably larger than the source, and not HDR / AirPlay video / PiP.
             let wanted = settings.superResolution && !blockedBySystem && source.height > 0 && fitHeight > source.height * 1.15 && !controller.isHDR
             ZStack {
+                #if os(iOS)
+                VideoLayer(player: controller.player, dynamicRange: effectiveRange, enablesPiP: enablesPiP, aspectFill: aspectFill)
+                #else
                 VideoLayer(player: controller.player, dynamicRange: effectiveRange, enablesPiP: enablesPiP)
-                if wanted {
+                #endif
+                if wanted && !aspectFill {
                     SuperResRepresentable(controller: controller, drawing: $srDrawing)
                 }
             }

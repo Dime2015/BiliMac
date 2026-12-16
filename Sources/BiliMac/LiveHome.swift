@@ -86,7 +86,7 @@ struct LiveHomePage: View {
 
     private var pagePadH: CGFloat {
         #if os(iOS)
-        return tier == .landscape ? 24 : 16
+        return Platform.isPhone ? 12 : (tier == .landscape ? 24 : 16)
         #else
         return 24
         #endif
@@ -95,8 +95,8 @@ struct LiveHomePage: View {
     var body: some View {
         MainPanel(tint: Theme.tint(hex: 0x4A2A3D, light: 0xF6DCE6)) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(L("直播")).font(.system(size: 30, weight: .black))
+                VStack(alignment: .leading, spacing: Platform.isPhone ? 14 : 18) {
+                    Text(L("直播")).font(.system(size: Platform.isPhone ? 24 : 30, weight: .black))
                     // Followed streamers who are live (signed in); hides itself otherwise.
                     LiveNowStrip()
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -110,8 +110,10 @@ struct LiveHomePage: View {
                         Spacer()
                         if model.loading { ProgressView().controlSize(.small) }
                         else if let e = model.error {
-                            PillButton(title: L("重试")) { Task { await model.reload() } }
-                            Text(e).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                            VStack(spacing: 10) {
+                                Text(e).font(.system(size: 12.5)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                                PillButton(title: L("重试")) { Task { await model.reload() } }
+                            }
                         } else if model.more {
                             // onAppear + Task: survives this view being swapped for the spinner.
                             Color.clear.frame(height: 1).onAppear { Task { await model.loadMore() } }
@@ -126,6 +128,7 @@ struct LiveHomePage: View {
                 .padding(.top, 4)
                 .padding(.bottom, 28)
             }
+            .refreshable { await model.reload() }
         }
         .task { await model.start() }
     }

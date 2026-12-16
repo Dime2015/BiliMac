@@ -188,8 +188,17 @@ final class DanmakuEngine {
     /// the same relative size on iPad, laptop, and external 4K/5K displays; quantized into steps so live resize
     /// doesn't redraw everything.
     static func scale(height: CGFloat, setting: Double) -> Double {
-        let grow = min(max(Double(height) / 720, 1), 4.5)
-        return setting * (grow * 20).rounded() / 20
+        let raw: Double
+        #if os(iOS)
+        if Platform.isPhone && height < 640 {
+            raw = min(max(Double(height) / 580, 0.55), 1.0)
+        } else {
+            raw = min(max(Double(height) / 720, 1), 4.5)
+        }
+        #else
+        raw = min(max(Double(height) / 720, 1), 4.5)
+        #endif
+        return setting * (raw * 20).rounded() / 20
     }
 
     static func strokePadding(for fontSize: CGFloat) -> CGFloat {
@@ -197,14 +206,24 @@ final class DanmakuEngine {
     }
 
     static func renderPixelScale(for scale: Double) -> CGFloat {
-        scale > 2.5 ? 1 : 2
+        if scale > 2.5 { return 1 }
+        #if os(iOS)
+        return Platform.isPhone ? 3 : 2
+        #else
+        return 2
+        #endif
     }
 
-    /// Seconds a scrolling danmaku takes to cross. 8 s at the 速度 setting for a player up to 1000 pt wide; wider
-    /// ones take longer, so danmaku don't speed up by half in full screen (where they were hard to follow).
+    /// Seconds a scrolling danmaku takes to cross. Scales down slightly on narrow iPhone portrait widths
+    /// so danmaku stay brisk and don't starve lanes, and scales up on wide desktop/4K screens.
     static func crossing(width: CGFloat, speed: Double) -> Double {
-        let wide = min(pow(max(Double(width) / 1000, 1), 0.7), 1.6)
-        return 8 / max(speed, 0.25) * wide
+        let factor: Double
+        if width < 600 {
+            factor = max(0.68, Double(width) / 600)
+        } else {
+            factor = min(pow(max(Double(width) / 1000, 1), 0.7), 1.6)
+        }
+        return 8 / max(speed, 0.25) * factor
     }
 
     private func font(_ d: Danmaku, _ scale: Double) -> PlatformFont {

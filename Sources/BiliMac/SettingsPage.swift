@@ -30,9 +30,145 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsPage: View {
     @EnvironmentObject var app: AppModel
+    @ObservedObject private var settings = AppSettings.shared
     @State private var selected: SettingsSection = .general
+    #if os(iOS)
+    @State private var phonePath: [SettingsSection] = []
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        if Platform.isPhone {
+            phoneSettingsBody
+        } else {
+            standardSettingsBody
+        }
+        #else
+        standardSettingsBody
+        #endif
+    }
+
+    #if os(iOS)
+    private var phoneSettingsBody: some View {
+        NavigationStack(path: $phonePath) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    phoneCategoryCard(items: [.account, .general, .info])
+                    phoneCategoryCard(items: [.play, .quality, .sound, .route, .danmaku])
+                    phoneCategoryCard(items: [.display])
+                    VersionFooter()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.panel.ignoresSafeArea())
+            .navigationTitle(L("设置"))
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        app.canBack ? app.goBack() : app.go(.home)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold))
+                            Text(L("返回"))
+                        }
+                    }
+                }
+            }
+            .navigationDestination(for: SettingsSection.self) { section in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        phoneSectionView(section)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                }
+                .background(Theme.panel.ignoresSafeArea())
+                .navigationTitle(phoneTitle(for: section))
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .onAppear {
+            guard let f = app.settingsFocus, let s = SettingsSection(rawValue: f) else { return }
+            app.settingsFocus = nil
+            phonePath = [s]
+        }
+    }
+
+    private func phoneTitle(for section: SettingsSection) -> String {
+        switch section {
+        case .display: return L("外接显示器（高级）")
+        case .play: return L("播放与后台")
+        case .quality: return L("画质与网络")
+        case .info: return L("界面与布局")
+        default: return L(section.rawValue)
+        }
+    }
+
+    private func phoneSummary(for section: SettingsSection) -> String {
+        switch section {
+        case .general: return settings.appearance.label
+        case .route: return settings.cdnNode.short
+        case .quality: return settings.qualityPreset.label
+        case .sound: return settings.audioPref.label
+        case .play: return settings.backgroundAudio ? L("后台播放开") : ""
+        case .display: return settings.externalDisplayNativeStream ? L("已开启") : L("已关闭")
+        case .info: return settings.phoneFeedLayout.label
+        case .danmaku: return settings.danmakuOn ? L("已开启") : L("已关闭")
+        case .account: return app.account.loggedIn ? (app.account.name ?? L("已登录")) : L("未登录")
+        case .keys: return ""
+        }
+    }
+
+    private func phoneCategoryCard(items: [SettingsSection]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { idx, section in
+                NavigationLink(value: section) {
+                    HStack(spacing: 12) {
+                        RowIcon(name: section.icon)
+                        Text(phoneTitle(for: section))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer(minLength: 8)
+                        Text(phoneSummary(for: section))
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if idx < items.count - 1 {
+                    Rectangle().fill(Theme.text.opacity(0.07)).frame(height: 1).padding(.leading, 54)
+                }
+            }
+        }
+        .background(Theme.text.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ViewBuilder private func phoneSectionView(_ section: SettingsSection) -> some View {
+        switch section {
+        case .general: GeneralSection()
+        case .route: RouteSection()
+        case .quality: QualitySection()
+        case .sound: SoundSection()
+        case .play: PlaybackSection()
+        case .display: ExternalDisplaySection()
+        case .info: InfoSection()
+        case .danmaku: DanmakuSection()
+        case .account: AccountSection()
+        case .keys: EmptyView()
+        }
+    }
+    #endif
+
+    private var standardSettingsBody: some View {
         GeometryReader { g in
             let wide = g.size.width >= 820
             ScrollViewReader { proxy in
@@ -199,9 +335,11 @@ private struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L(section.rawValue)).font(.system(size: 22, weight: .bold))
+            if !Platform.isPhone {
+                Text(L(section.rawValue)).font(.system(size: 22, weight: .bold))
+            }
             VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Platform.isPhone ? 14 : 16)
                 .padding(.bottom, -1)        // hides the last row's divider under the card's edge
                 .background(Theme.text.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -267,7 +405,7 @@ private struct Row<Info: View, Trailing: View>: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) { trailing() }
                 }
-                .padding(.leading, 40)
+                .padding(.leading, Platform.isPhone ? 0 : 40)
             }
         }
         .padding(.vertical, 11)
@@ -350,6 +488,7 @@ private struct Tag: View {
 
 private struct GeneralSection: View {
     @State private var language = AppLanguage.override
+    @State private var cacheSizeBytes = ImageCache.shared.diskUsageBytes
     @ObservedObject private var s = AppSettings.shared
     var body: some View {
         SettingsGroup(section: .general) {
@@ -360,7 +499,7 @@ private struct GeneralSection: View {
             }
             Row(icon: "globe", title: L("语言")) {
                 if language != AppLanguage.override || AppLanguage.pendingRestart {
-                    PillButton(title: L("立即重新启动"), icon: "arrow.clockwise", filled: true) { AppLanguage.relaunch() }
+                    PillButton(title: Platform.isIOS ? L("前往系统设置") : L("立即重新启动"), icon: Platform.isIOS ? "gear" : "arrow.clockwise", filled: true) { AppLanguage.relaunch() }
                         .transition(.scale.combined(with: .opacity))
                 }
                 Dropdown(options: AppLanguage.choices, selection: $language)
@@ -373,13 +512,22 @@ private struct GeneralSection: View {
             }
             #else
             Row(icon: "folder", title: L("下载位置"),
-                info: { Detail(text: L("文件 App · BiliMac / Downloads")) }) {
+                info: { Detail(text: Lf("文件 App · 我的 %@ › BiliMac", Platform.deviceDisplayName)) }) {
                 EmptyView()
+            }
+            Row(icon: "internaldrive", title: L("图片缓存"),
+                info: { Detail(text: formatBytes(cacheSizeBytes)) }) {
+                PillButton(title: L("清理缓存")) {
+                    ImageCache.shared.clearAllCaches()
+                    cacheSizeBytes = ImageCache.shared.diskUsageBytes
+                    AppModel.shared.notify(L("已清理图片缓存"))
+                }
             }
             #endif
         }
         .animation(Motion.pop, value: language)
         .onChange(of: language) { _, v in AppLanguage.set(v) }
+        .onAppear { cacheSizeBytes = ImageCache.shared.diskUsageBytes }
     }
 }
 
@@ -390,50 +538,107 @@ private struct RouteSection: View {
 
     var body: some View {
         SettingsGroup(section: .route) {
-            Row(icon: "antenna.radiowaves.left.and.right", title: L("视频线路"), help: L("把海外节点改写到所选节点"), info: {
-                if let e = test.error {
-                    Text(e).font(.system(size: 12)).foregroundStyle(Theme.pink).lineLimit(1)
-                } else {
-                    HStack(spacing: 5) {
-                        Circle().fill(Color(hex: 0x4CC38A)).frame(width: 6, height: 6)
-                        Detail(text: currentHost, mono: true)
-                    }
-                }
-            }) {
-                HStack(spacing: 4) {
-                    ForEach(CDNNode.allCases) { n in
-                        Button {
-                            s.cdnNode = n
-                            app.nowPlaying?.reloadStream()
-                        } label: {
-                            VStack(spacing: 1) {
-                                Text(n.short).font(.system(size: 13, weight: .bold))
-                                Group {
-                                    if n == .auto { Text(LinePicker.shared.recentBest.map(LinePicker.short) ?? "—") }
-                                    else if test.running == n { ProgressView().controlSize(.mini).frame(height: 12) }
-                                    else if let v = test.results[n] { Text(String(format: "%.1fM", v)) }
-                                    else if test.failed.contains(n) { Image(systemName: "xmark") }
-                                    else { Text("—") }
+            if Platform.isPhone {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        RowIcon(name: "antenna.radiowaves.left.and.right")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L("视频线路")).font(.system(size: 14))
+                            if let e = test.error {
+                                Text(e).font(.system(size: 12)).foregroundStyle(Theme.pink).lineLimit(2)
+                            } else {
+                                HStack(spacing: 5) {
+                                    Circle().fill(Color(hex: 0x4CC38A)).frame(width: 6, height: 6)
+                                    Detail(text: currentHost, mono: true)
                                 }
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .opacity(0.8)
                             }
-                            .foregroundStyle(s.cdnNode == n ? Theme.onPrimary : Theme.text2)
-                            .frame(minWidth: 56)
-                            .padding(.vertical, 6).padding(.horizontal, 6)
-                            .background(s.cdnNode == n ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.pressable)
-                        .help(n.label)
+                        Spacer()
+                        PillButton(title: L("测速"), icon: "speedometer", filled: true) { Task { await test.run() } }
+                            .disabled(test.running != nil)
+                            .opacity(test.running != nil ? 0.5 : 1)
+                            .fixedSize()
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(CDNNode.allCases) { n in
+                                Button {
+                                    s.cdnNode = n
+                                    app.nowPlaying?.reloadStream()
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        Text(n.short).font(.system(size: 13, weight: .bold))
+                                        Group {
+                                            if n == .auto { Text(LinePicker.shared.recentBest.map(LinePicker.short) ?? "—") }
+                                            else if test.running == n { ProgressView().controlSize(.mini).frame(height: 12) }
+                                            else if let v = test.results[n] { Text(String(format: "%.1fM", v)) }
+                                            else if test.failed.contains(n) { Image(systemName: "xmark") }
+                                            else { Text("—") }
+                                        }
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .opacity(0.8)
+                                    }
+                                    .foregroundStyle(s.cdnNode == n ? Theme.onPrimary : Theme.text2)
+                                    .frame(minWidth: 58, minHeight: 40)
+                                    .padding(.vertical, 4).padding(.horizontal, 6)
+                                    .background(s.cdnNode == n ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.pressable)
+                            }
+                        }
+                        .padding(3)
+                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                     }
                 }
-                .padding(3)
-                .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                PillButton(title: L("测速"), icon: "speedometer") { Task { await test.run() } }
-                    .disabled(test.running != nil)
-                    .opacity(test.running != nil ? 0.5 : 1)
-                    .help(L("用同一个热门视频分段分别测试四条线路约 6 秒"))
+                .padding(.vertical, 12)
+                .rowDivider()
+            } else {
+                Row(icon: "antenna.radiowaves.left.and.right", title: L("视频线路"), help: L("把海外节点改写到所选节点"), info: {
+                    if let e = test.error {
+                        Text(e).font(.system(size: 12)).foregroundStyle(Theme.pink).lineLimit(1)
+                    } else {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color(hex: 0x4CC38A)).frame(width: 6, height: 6)
+                            Detail(text: currentHost, mono: true)
+                        }
+                    }
+                }) {
+                    HStack(spacing: 4) {
+                        ForEach(CDNNode.allCases) { n in
+                            Button {
+                                s.cdnNode = n
+                                app.nowPlaying?.reloadStream()
+                            } label: {
+                                VStack(spacing: 1) {
+                                    Text(n.short).font(.system(size: 13, weight: .bold))
+                                    Group {
+                                        if n == .auto { Text(LinePicker.shared.recentBest.map(LinePicker.short) ?? "—") }
+                                        else if test.running == n { ProgressView().controlSize(.mini).frame(height: 12) }
+                                        else if let v = test.results[n] { Text(String(format: "%.1fM", v)) }
+                                        else if test.failed.contains(n) { Image(systemName: "xmark") }
+                                        else { Text("—") }
+                                    }
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .opacity(0.8)
+                                }
+                                .foregroundStyle(s.cdnNode == n ? Theme.onPrimary : Theme.text2)
+                                .frame(minWidth: 56)
+                                .padding(.vertical, 6).padding(.horizontal, 6)
+                                .background(s.cdnNode == n ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                            .help(n.label)
+                        }
+                    }
+                    .padding(3)
+                    .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    PillButton(title: L("测速"), icon: "speedometer") { Task { await test.run() } }
+                        .disabled(test.running != nil)
+                        .opacity(test.running != nil ? 0.5 : 1)
+                        .help(L("用同一个热门视频分段分别测试四条线路约 6 秒"))
+                }
             }
         }
         .task { if autoTest, test.results.isEmpty { await test.run() } }
@@ -476,6 +681,12 @@ private struct QualitySection: View {
                 HWBadge(name: "AV1", ok: VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1))
                 Dropdown(options: CodecPref.allCases.map { ($0, $0.label) }, selection: $s.codec)
             }
+            if Platform.isPhone {
+                Row(icon: "antenna.radiowaves.left.and.right", title: L("移动网络画质上限")) {
+                    Dropdown(options: CellularQualityCap.allCases.map { ($0, $0.label) }, selection: $s.cellularQualityCap)
+                }
+                ToggleRow(icon: "wifi", title: L("仅 Wi-Fi 下离线缓存"), isOn: $s.wifiOnlyDownload)
+            }
             ToggleRow(icon: "wand.and.stars", title: L("画质增强（超分辨率）"),
                       help: L("画面比视频本身大时，在本机放大补细节；HDR 视频不处理"), isOn: $s.superResolution)
         }
@@ -497,11 +708,21 @@ private struct SoundSection: View {
     private var effectNote: String { L("开启后起播可能慢 1–2 秒；无损和杜比音轨保持原声") }
     var body: some View {
         SettingsGroup(section: .sound) {
-            Row(icon: "hifispeaker", title: L("音质"), help: L("需要大会员。也可以点播放器底栏的音质标记临时切换")) {
-                SlidingChips(options: AudioPref.allCases.map { ($0, $0.label) }, selection: $s.audioPref)
+            if Platform.isPhone {
+                Row(icon: "hifispeaker", title: L("首选音质")) {
+                    Dropdown(options: AudioPref.allCases.map { ($0, $0.label) }, selection: $s.audioPref)
+                }
+            } else {
+                Row(icon: "hifispeaker", title: L("音质"), help: L("需要大会员。也可以点播放器底栏的音质标记临时切换")) {
+                    SlidingChips(options: AudioPref.allCases.map { ($0, $0.label) }, selection: $s.audioPref)
+                }
             }
             ToggleRow(icon: "waveform.path.ecg", title: L("响度均衡"), help: L("每个视频音量相近，切换视频不用再调音量") + "\n" + effectNote,
-                      isOn: $s.audioLoudness)
+                      isOn: $s.audioLoudness) {
+                if Platform.isPhone {
+                    Text(effectNote).font(.system(size: 11.5)).foregroundStyle(Theme.meta)
+                }
+            }
             ToggleRow(icon: "person.wave.2", title: L("人声增强"), help: L("突出对白、压低背景声，适合口播、访谈和 Vlog") + "\n" + effectNote,
                       isOn: $s.audioVoice)
         }
@@ -517,6 +738,16 @@ private struct PlaybackSection: View {
             ToggleRow(icon: "arrow.triangle.2.circlepath", title: L("同步观看历史到哔哩哔哩账号"), help: L("和官方客户端共用历史记录与续播进度"), isOn: $s.reportHistory)
             ToggleRow(icon: "forward.end", title: L("精选：播完自动下一个"), isOn: $s.featuredAutoNext)
             ToggleRow(icon: "forward.end.alt", title: L("视频页：播完自动播放相关推荐"), help: L("分 P 视频总是按顺序连播"), isOn: $s.detailAutoNext)
+            #if os(iOS)
+            if Platform.isPhone {
+                ToggleRow(icon: "speaker.wave.2.circle", title: L("后台音频播放"), isOn: $s.backgroundAudio) {
+                    Text(L("切到后台或锁屏后继续播放音频")).font(.system(size: 11.5)).foregroundStyle(Theme.meta)
+                }
+                ToggleRow(icon: "pip.enter", title: L("切后台自动画中画"), isOn: $s.autoPiP) {
+                    Text(L("返回桌面时自动进入画中画")).font(.system(size: 11.5)).foregroundStyle(Theme.meta)
+                }
+            }
+            #endif
         }
     }
 }
@@ -529,26 +760,43 @@ private struct ExternalDisplaySection: View {
     var body: some View {
         SettingsGroup(section: .display) {
             ToggleRow(icon: "tv.and.mediabox", title: L("外接显示器独立视频流"),
-                      help: L("镜像显示器下自动输出全屏原生视频流，锁屏或合盖可继续播放；台前调度扩展桌面可在播放器底栏点外接窗口图标独立播放"),
+                      help: Platform.isPhone
+                        ? L("连接 USB-C 外接显示器时自动输出全屏原生视频流，锁屏仍可继续播放")
+                        : L("镜像显示器下自动输出全屏原生视频流，锁屏或合盖可继续播放；台前调度扩展桌面可在播放器底栏点外接窗口图标独立播放"),
                       isOn: $s.externalDisplayNativeStream) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Detail(text: L("单场景原生 AVKit 直出，镜像模式下将外接画面移交系统接管以测试锁屏/合盖播放（外接时自动停用弹幕与增强处理）"))
-                    let resText = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
-                    Detail(text: Lf("外接状态：原生接管(%@) · 硬件信号(%@) · 镜像(%@) · 屏幕(%@)",
-                                    ext.isExternalDirectActive ? L("已接管") : (ext.isHandshakingExternal ? L("协商中") : L("否")),
-                                    ext.hasExternalDisplayHardwareSignal ? L("是") : L("否"),
-                                    ext.isExternalScreenMirrored ? L("是") : L("否"),
-                                    "\(ext.screenCount) · \(resText)"))
-                    let outName = audio.currentOutputName.isEmpty ? "-" : audio.currentOutputName
-                    Detail(text: Lf("当前音频：%@", outName))
+                if Platform.isPhone {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L("连接 USB-C 外接显示器时独立输出视频流，锁屏仍可继续播放（外接时自动停用弹幕与画质增强）"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.meta)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if ext.isAnyExternalDisplayConnected || ext.isExternalDirectActive {
+                            let resText = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
+                            Detail(text: Lf("已连接外接屏：%@", resText))
+                        }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Detail(text: L("单场景原生 AVKit 直出，镜像模式下将外接画面移交系统接管以测试锁屏/合盖播放（外接时自动停用弹幕与增强处理）"))
+                        let resText = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
+                        Detail(text: Lf("外接状态：原生接管(%@) · 硬件信号(%@) · 镜像(%@) · 屏幕(%@)",
+                                        ext.isExternalDirectActive ? L("已接管") : (ext.isHandshakingExternal ? L("协商中") : L("否")),
+                                        ext.hasExternalDisplayHardwareSignal ? L("是") : L("否"),
+                                        ext.isExternalScreenMirrored ? L("是") : L("否"),
+                                        "\(ext.screenCount) · \(resText)"))
+                        let outName = audio.currentOutputName.isEmpty ? "-" : audio.currentOutputName
+                        Detail(text: Lf("当前音频：%@", outName))
+                    }
                 }
             }
-            ToggleRow(icon: "speaker.wave.2.circle", title: L("后台音频播放"),
-                      help: L("切到后台或锁屏后继续播放音频"),
-                      isOn: $s.backgroundAudio)
-            ToggleRow(icon: "pip.enter", title: L("切后台自动画中画"),
-                      help: L("返回桌面时自动进入画中画"),
-                      isOn: $s.autoPiP)
+            if !Platform.isPhone {
+                ToggleRow(icon: "speaker.wave.2.circle", title: L("后台音频播放"),
+                          help: L("切到后台或锁屏后继续播放音频"),
+                          isOn: $s.backgroundAudio)
+                ToggleRow(icon: "pip.enter", title: L("切后台自动画中画"),
+                          help: L("返回桌面时自动进入画中画"),
+                          isOn: $s.autoPiP)
+            }
             displayAudioRoutingBlock
         }
         .onChange(of: s.externalDisplayNativeStream) { _, on in ExternalDisplayManager.shared.send(.nativeStreamSettingChanged(on)) }
@@ -599,14 +847,16 @@ private struct ExternalDisplaySection: View {
                         )
                     }
                 }
-                .padding(.leading, 40)
+                .padding(.leading, Platform.isPhone ? 0 : 40)
             }
 
-            Text(L("iPadOS 不允许第三方 App 直接指定某台 HomePod，需配合系统「快捷指令」实现自动切换：在「快捷指令」App 新建 1 步指令，添加「更改播放目标」→ 选择你的 HomePod，并将指令名称填在上方，连上对应显示器后将自动切换并切回 BiliMac。"))
+            Text(Platform.isPhone
+                 ? L("iOS 不允许第三方 App 直接指定某台 HomePod，需配合系统「快捷指令」实现自动切换：在「快捷指令」App 新建 1 步指令，添加「更改播放目标」→ 选择你的 HomePod，并将指令名称填在上方，连上对应显示器后将自动切换并切回 BiliMac。")
+                 : L("iPadOS 不允许第三方 App 直接指定某台 HomePod，需配合系统「快捷指令」实现自动切换：在「快捷指令」App 新建 1 步指令，添加「更改播放目标」→ 选择你的 HomePod，并将指令名称填在上方，连上对应显示器后将自动切换并切回 BiliMac。"))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 40)
+                .padding(.leading, Platform.isPhone ? 0 : 40)
         }
         .padding(.vertical, 12)
     }
@@ -660,35 +910,67 @@ private struct DisplayAudioProfileCard: View {
     var body: some View {
         let hasShortcut = !profile.shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "display")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isMatched ? Theme.pink : Theme.text2)
-                TextField(L("显示器名称（如 Studio Display）"), text: $profile.displayName)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 9)
-                    .frame(height: 30)
-                    .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(L("自动连接"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.text2)
-                    .fixedSize()
-                Toggle("", isOn: $profile.autoRunOnConnect)
-                    .toggleStyle(PinkToggleStyle())
-                    .labelsHidden()
-                    .fixedSize()
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text3)
-                        .frame(width: 28, height: 28)
+            if Platform.isPhone {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "display")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isMatched ? Theme.pink : Theme.text2)
+                        TextField(L("显示器名称（如 Studio Display）"), text: $profile.displayName)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14, weight: .semibold))
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, 10)
+                            .frame(height: 36)
+                            .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    HStack(spacing: 8) {
+                        Text(L("自动连接")).font(.system(size: 13)).foregroundStyle(Theme.text2)
+                        Toggle("", isOn: $profile.autoRunOnConnect)
+                            .toggleStyle(PinkToggleStyle())
+                            .labelsHidden()
+                            .fixedSize()
+                        Spacer()
+                        Button(action: onDelete) {
+                            Label(L("删除"), systemImage: "trash")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Theme.text3)
+                                .touchHitTarget(40)
+                        }
+                        .buttonStyle(.pressable)
+                    }
                 }
-                .buttonStyle(.pressable)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "display")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isMatched ? Theme.pink : Theme.text2)
+                    TextField(L("显示器名称（如 Studio Display）"), text: $profile.displayName)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background(Theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(L("自动连接"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text2)
+                        .fixedSize()
+                    Toggle("", isOn: $profile.autoRunOnConnect)
+                        .toggleStyle(PinkToggleStyle())
+                        .labelsHidden()
+                        .fixedSize()
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.text3)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.pressable)
+                }
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
+            LazyVGrid(columns: Platform.isPhone ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
                 field(title: L("匹配分辨率"), placeholder: "5120×2880", text: $profile.resolution, mono: true)
                 field(title: L("硬件音频特征"), placeholder: L("可选，如 Studio Display"), text: $profile.hardwarePortKeyword, mono: false)
                 field(title: L("目标音箱名"), placeholder: "HomePod", text: $profile.targetSpeakerName, mono: false)
@@ -734,8 +1016,14 @@ private struct InfoSection: View {
     @ObservedObject private var s = AppSettings.shared
     var body: some View {
         SettingsGroup(section: .info) {
-            Row(icon: "rectangle.split.1x2", title: L("播放控件位置")) {
-                ChromeLayoutPicker(selection: $s.chromeLayout)
+            if Platform.isPhone {
+                Row(icon: "square.grid.2x2", title: L("首页视频布局")) {
+                    SlidingChips(options: PhoneFeedLayout.allCases.map { ($0, $0.label) }, selection: $s.phoneFeedLayout)
+                }
+            } else {
+                Row(icon: "rectangle.split.1x2", title: L("播放控件位置")) {
+                    ChromeLayoutPicker(selection: $s.chromeLayout)
+                }
             }
             Row(icon: "info.square", title: L("画面上方信息条"), info: {
                 InfoStripSample().opacity(s.infoOverlay == .off ? 0.3 : 1).padding(.top, 6)
@@ -853,7 +1141,10 @@ private struct DanmakuSection: View {
                     DanmakuPreview().frame(width: 240, height: 135)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    DanmakuPreview().frame(maxWidth: 240).frame(height: 135).padding(.top, 14)
+                    DanmakuPreview()
+                        .frame(maxWidth: Platform.isPhone ? .infinity : 240)
+                        .frame(height: 135)
+                        .padding(.top, 14)
                         .padding(.leading, Platform.isIOS ? 0 : 40)
                     controls
                 }
@@ -862,7 +1153,7 @@ private struct DanmakuSection: View {
                       isOn: $s.danmakuAvoidPeople)
             ToggleRow(icon: "checklist", title: L("互动弹幕"), help: L("UP 主在视频里发起的投票和评分，出现时可以直接参与"),
                       isOn: $s.showInteractive)
-            DanmakuFilterEditor()
+            DanmakuFilterEditor(compact: Platform.isPhone)
                 .padding(.vertical, 14)
         }
     }
@@ -967,7 +1258,7 @@ private struct AccountSection: View {
                         }
                     }
                     Spacer()
-                    PillButton(title: L("扫码登录"), icon: "qrcode", filled: true) { app.showLogin = true }
+                    PillButton(title: Platform.isPhone ? L("登录") : L("扫码登录"), icon: Platform.isPhone ? "person.crop.circle" : "qrcode", filled: true) { app.showLogin = true }
                 }
             }
             .padding(.vertical, 14)
@@ -975,10 +1266,15 @@ private struct AccountSection: View {
             ToggleRow(icon: "iphone", title: L("首页使用手机端推荐"),
                       help: L("跟着你最近的观看实时变化。需要用手机扫码授权一次；出错时自动改用网页推荐。非官方用法，有被风控的可能。"),
                       isOn: $s.appFeed) {
-                HStack(spacing: 6) {
-                    Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(feedStatus).font(.system(size: 12)).foregroundStyle(feed.lastError == nil ? Theme.text2 : Theme.pink)
-                        .tip(feed.lastError)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Circle().fill(statusColor).frame(width: 6, height: 6)
+                        Text(feedStatus).font(.system(size: 12)).foregroundStyle(feed.lastError == nil ? Theme.text2 : Theme.pink)
+                            .tip(feed.lastError)
+                    }
+                    if Platform.isPhone, let err = feed.lastError, !err.isEmpty {
+                        Text(err).font(.system(size: 11.5)).foregroundStyle(Theme.pink).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             if feed.authorized || s.appFeed {

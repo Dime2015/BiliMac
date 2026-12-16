@@ -184,6 +184,7 @@ struct CommentRow: View {
                     Button { if c.mid > 0 { AppModel.shared.go(.space(c.mid)) } } label: {
                         Text(c.uname).font(.system(size: 13, weight: .medium))
                             .foregroundStyle(c.isVip ? Theme.pink : Theme.text2)
+                            .lineLimit(1)
                     }
                     .buttonStyle(.pressable)
 
@@ -203,30 +204,64 @@ struct CommentRow: View {
                             Platform.copyString(c.message)
                         }
                     }
-                HStack(spacing: 6) {
-                    Text(formatRelativeDate(c.ctime)).fixedSize()
-                    if let loc = c.location { Text(Lf("IP属地 %@", loc)).fixedSize().padding(.leading, 4) }
-                    Button { model.toggleLike(c) } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: c.liked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                            Text(c.like > 0 ? formatCount(c.like) : L("点赞"))
+                if Platform.isPhone {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(formatRelativeDate(c.ctime))
+                            if let loc = c.location { Text(Lf("IP属地 %@", loc)).lineLimit(1) }
                         }
-                        .foregroundStyle(c.liked ? Theme.pink : Theme.text3)
-                        .contentShape(Rectangle())
-                        .fixedSize()
+                        HStack(spacing: 14) {
+                            Button { model.toggleLike(c) } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: c.liked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                    Text(c.like > 0 ? formatCount(c.like) : L("点赞"))
+                                }
+                                .foregroundStyle(c.liked ? Theme.pink : Theme.text3)
+                                .frame(minHeight: 30)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                            Button { withAnimation(Motion.pop) { model.replyingTo = model.replyingTo == c.id ? nil : c.id } } label: {
+                                Text(L("回复"))
+                                    .foregroundStyle(replying ? Theme.pink : Theme.text3)
+                                    .frame(minHeight: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                            if c.rcount > 0 {
+                                Text(Lf("共 %@ 条回复", "\(c.rcount)"))
+                                    .lineLimit(1)
+                            }
+                        }
                     }
-                    .buttonStyle(.pressable)
-                    .padding(.leading, 8)
-                    Button { withAnimation(Motion.pop) { model.replyingTo = model.replyingTo == c.id ? nil : c.id } } label: {
-                        Text(L("回复")).foregroundStyle(replying ? Theme.pink : Theme.text3).contentShape(Rectangle()).fixedSize()
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text3)
+                } else {
+                    HStack(spacing: 6) {
+                        Text(formatRelativeDate(c.ctime)).fixedSize()
+                        if let loc = c.location { Text(Lf("IP属地 %@", loc)).fixedSize().padding(.leading, 4) }
+                        Button { model.toggleLike(c) } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: c.liked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                Text(c.like > 0 ? formatCount(c.like) : L("点赞"))
+                            }
+                            .foregroundStyle(c.liked ? Theme.pink : Theme.text3)
+                            .contentShape(Rectangle())
+                            .fixedSize()
+                        }
+                        .buttonStyle(.pressable)
+                        .padding(.leading, 8)
+                        Button { withAnimation(Motion.pop) { model.replyingTo = model.replyingTo == c.id ? nil : c.id } } label: {
+                            Text(L("回复")).foregroundStyle(replying ? Theme.pink : Theme.text3).contentShape(Rectangle()).fixedSize()
+                        }
+                        .buttonStyle(.pressable)
+                        .padding(.leading, 8)
+                        // The only part that may shorten when the row is tight; the rest keep to one line.
+                        if c.rcount > 0 { Text("·").padding(.leading, 4); Text(Lf("共 %@ 条回复", "\(c.rcount)")).lineLimit(1) }
                     }
-                    .buttonStyle(.pressable)
-                    .padding(.leading, 8)
-                    // The only part that may shorten when the row is tight; the rest keep to one line.
-                    if c.rcount > 0 { Text("·").padding(.leading, 4); Text(Lf("共 %@ 条回复", "\(c.rcount)")).lineLimit(1) }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text3)
                 }
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.text3)
                 if replying {
                     CommentComposer(placeholder: Lf("回复 @%@：", c.uname), autofocus: true, compact: true) {
                         await model.post($0, root: c.id)

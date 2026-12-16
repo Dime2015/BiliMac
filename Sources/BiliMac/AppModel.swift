@@ -460,6 +460,7 @@ final class AppModel: ObservableObject {
         guard target != playerMode else { return }
         if target != .normal, nowPlaying != nil, !route.usesRail { expandNowPlaying() }
         withAnimation(Motion.page) { playerMode = target }
+        PhoneOrientationManager.shared.setLandscapeFullscreen(target != .normal)
         #else
         guard m != playerMode else { return }
         if m != .normal, nowPlaying != nil, !route.usesRail { expandNowPlaying() }
