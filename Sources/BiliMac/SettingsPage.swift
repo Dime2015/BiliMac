@@ -370,7 +370,9 @@ private struct Detail: View {
     var mono = false
     var body: some View {
         Text(text).font(.system(size: 12, design: mono ? .monospaced : .default)).foregroundStyle(Theme.meta)
-            .lineLimit(1).truncationMode(.middle)
+            .lineLimit(mono ? 1 : (Platform.isPhone ? 2 : 1))
+            .truncationMode(mono ? .middle : .tail)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -559,37 +561,35 @@ private struct RouteSection: View {
                             .opacity(test.running != nil ? 0.5 : 1)
                             .fixedSize()
                     }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(CDNNode.allCases) { n in
-                                Button {
-                                    s.cdnNode = n
-                                    app.nowPlaying?.reloadStream()
-                                } label: {
-                                    VStack(spacing: 2) {
-                                        Text(n.short).font(.system(size: 13, weight: .bold))
-                                        Group {
-                                            if n == .auto { Text(LinePicker.shared.recentBest.map(LinePicker.short) ?? "—") }
-                                            else if test.running == n { ProgressView().controlSize(.mini).frame(height: 12) }
-                                            else if let v = test.results[n] { Text(String(format: "%.1fM", v)) }
-                                            else if test.failed.contains(n) { Image(systemName: "xmark") }
-                                            else { Text("—") }
-                                        }
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .opacity(0.8)
+                    HStack(spacing: 3) {
+                        ForEach(CDNNode.allCases) { n in
+                            Button {
+                                s.cdnNode = n
+                                app.nowPlaying?.reloadStream()
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Text(n.short).font(.system(size: 13, weight: .bold))
+                                    Group {
+                                        if n == .auto { Text(LinePicker.shared.recentBest.map(LinePicker.short) ?? "—") }
+                                        else if test.running == n { ProgressView().controlSize(.mini).frame(height: 12) }
+                                        else if let v = test.results[n] { Text(String(format: "%.1fM", v)) }
+                                        else if test.failed.contains(n) { Image(systemName: "xmark") }
+                                        else { Text("—") }
                                     }
-                                    .foregroundStyle(s.cdnNode == n ? Theme.onPrimary : Theme.text2)
-                                    .frame(minWidth: 58, minHeight: 40)
-                                    .padding(.vertical, 4).padding(.horizontal, 6)
-                                    .background(s.cdnNode == n ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 7))
-                                    .contentShape(Rectangle())
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .opacity(0.8)
                                 }
-                                .buttonStyle(.pressable)
+                                .foregroundStyle(s.cdnNode == n ? Theme.onPrimary : Theme.text2)
+                                .frame(maxWidth: .infinity, minHeight: 42)
+                                .padding(.vertical, 4).padding(.horizontal, 2)
+                                .background(s.cdnNode == n ? Theme.pink : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.pressable)
                         }
-                        .padding(3)
-                        .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                     }
+                    .padding(3)
+                    .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                 }
                 .padding(.vertical, 12)
                 .rowDivider()
@@ -1061,7 +1061,19 @@ private struct InfoStripSample: View {
                     .background(.black, in: Capsule())
                 }
             }
+            .padding(.trailing, Platform.isPhone ? 20 : 0)
             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+        }
+        .mask {
+            if Platform.isPhone {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 22)
+                }
+            } else {
+                Color.black
+            }
         }
     }
 }
@@ -1161,7 +1173,7 @@ private struct DanmakuSection: View {
 
 private extension DanmakuSection {
     var controls: some View {
-        let sw: CGFloat = Platform.isIOS ? 110 : 140
+        let sw: CGFloat = Platform.isPhone ? 128 : (Platform.isIOS ? 110 : 140)
         return VStack(spacing: 0) {
             ToggleRow(icon: "text.bubble", title: Platform.isIOS ? L("显示弹幕") : L("显示弹幕（D）"), isOn: $s.danmakuOn)
             Group {
@@ -1311,6 +1323,10 @@ private struct AccountSection: View {
                 authorizing = false
                 if ok { reloadHome() }
             }
+            #if os(iOS)
+            .preferredColorScheme(s.appearance.colorScheme)
+            .tint(Theme.pink)
+            #endif
         }
     }
 

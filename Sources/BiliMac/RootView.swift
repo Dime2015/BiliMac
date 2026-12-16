@@ -105,7 +105,7 @@ struct RootView: View {
                                 extDisplay.observe(player: activePlayer)
                             }
                     }
-                    rootSurfaceBackground.ignoresSafeArea()
+                    rootSurfaceBackgroundView.ignoresSafeArea()
                 }
             }
             .overlay {
@@ -184,15 +184,28 @@ struct RootView: View {
     }
 
     #if os(iOS)
-    private var rootSurfaceBackground: Color {
-        if app.immersive { return .black }
-        switch app.layoutRoute {
-        case .featured, .video, .live:
-            return Platform.isPhone ? .black : Theme.ground
-        case .settings:
-            return Theme.panel
-        default:
-            return Theme.ground
+    @ViewBuilder private var rootSurfaceBackgroundView: some View {
+        if app.immersive {
+            Color.black
+        } else {
+            switch app.layoutRoute {
+            case .featured:
+                Platform.isPhone ? Color.black : Theme.ground
+            case .video, .live:
+                if Platform.isPhone {
+                    // Black cap behind Dynamic Island / inline player; Theme.panel extends cleanly under the bottom Home Indicator.
+                    VStack(spacing: 0) {
+                        Color.black.frame(height: 120)
+                        Theme.panel
+                    }
+                } else {
+                    Theme.ground
+                }
+            case .settings:
+                Theme.panel
+            default:
+                Theme.ground
+            }
         }
     }
 
@@ -315,6 +328,10 @@ struct RootView: View {
                 app.showLogin = false
                 if ok { Task { await app.didLogin() } }
             }
+            #if os(iOS)
+            .preferredColorScheme(settings.appearance.colorScheme)
+            .tint(Theme.pink)
+            #endif
         }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
@@ -1379,6 +1396,7 @@ struct LoginView: View {
 
                 if kind == .web && phoneChannel == .webPage {
                     ZStack {
+                        Theme.panel
                         BiliWebLoginView(onSuccess: {
                             task?.cancel()
                             done(true)

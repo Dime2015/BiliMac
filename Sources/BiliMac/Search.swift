@@ -389,7 +389,8 @@ private struct HotRow: View {
             HStack(spacing: 12) {
                 Text(verbatim: "\(rank)").font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
                     .foregroundStyle(rank <= 3 ? Theme.pink : Theme.text3)
-                    .frame(width: 18)
+                    .frame(width: 24, alignment: .center)
+                    .fixedSize()
                 Text(word.keyword).font(.system(size: 13.5)).lineLimit(1)
                 if let icon = word.icon {
                     RemoteImage(url: icon, contentMode: .fit, showPlaceholder: false)

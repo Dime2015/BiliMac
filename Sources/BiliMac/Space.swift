@@ -790,7 +790,7 @@ final class DynamicFeed: ObservableObject {
     }
 }
 
-private struct DynamicList: View {
+struct DynamicList: View {
     @ObservedObject var feed: DynamicFeed
     let emptyText: String
 

@@ -701,13 +701,15 @@ struct iPadMiniPlayerPill: View {
                             .background(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
+                    let miniTitle = (app.nowCard?.title.isEmpty == false ? app.nowCard?.title : nil) ?? app.nowDetail?.title ?? ""
+                    let miniOwner = (app.nowCard?.owner.isEmpty == false ? app.nowCard?.owner : nil) ?? app.nowDetail?.ownerName ?? ""
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.nowCard?.title ?? "")
+                        Text(miniTitle)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        if let owner = app.nowCard?.owner, !owner.isEmpty {
-                            Text(owner)
+                        if !miniOwner.isEmpty {
+                            Text(miniOwner)
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Theme.text2)
                                 .lineLimit(1)
@@ -764,7 +766,13 @@ struct iPadMiniPlayerPill: View {
         .padding(.horizontal, Platform.isPhone ? 10 : 12)
         .frame(height: wide ? 58 : (Platform.isPhone ? 48 : 54))
         .frame(maxWidth: wide ? 700 : 500)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background {
+            ZStack {
+                Theme.elevated.opacity(0.68)
+                Rectangle().fill(.ultraThinMaterial)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
         .overlay(alignment: .bottomLeading) {
             MiniPillProgress(clock: player.clock)
         }
@@ -1017,6 +1025,7 @@ struct MyHubPage: View {
                 }
                 PillButton(title: L("登录账号"), filled: true, tint: Theme.primary) { app.showLogin = true }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
         }
     }

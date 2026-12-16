@@ -17,18 +17,22 @@ struct BiliMacApp: App {
 
     var body: some Scene {
         WindowGroup("BiliMac", id: "main") {
-            RootView()
+            #if os(iOS)
+            IOSRootSceneHost()
                 .environmentObject(app)
                 .tint(Theme.pink)
                 .task { await app.start() }
-                #if os(iOS)
-                .preferredColorScheme(settings.appearance.colorScheme)
                 .statusBarHidden(app.immersive)
                 .persistentSystemOverlays(app.immersive ? .hidden : .automatic)
                 .onOpenURL { url in
                     ExternalDisplayManager.shared.handleIncomingURL(url)
                 }
-                #endif
+            #else
+            RootView()
+                .environmentObject(app)
+                .tint(Theme.pink)
+                .task { await app.start() }
+            #endif
         }
         #if os(macOS)
         .defaultSize(width: 1440, height: 900)
@@ -119,6 +123,52 @@ extension NSView {
     }
 }
 #elseif os(iOS)
+private struct IOSRootSceneHost: View {
+    @Environment(\.colorScheme) private var systemScheme
+    @EnvironmentObject var app: AppModel
+    @ObservedObject private var settings = AppSettings.shared
+
+    private var resolvedScheme: ColorScheme {
+        settings.appearance.colorScheme ?? systemScheme
+    }
+
+    private var wantsDarkStatusBar: Bool {
+        guard Platform.isPhone else { return false }
+        if app.immersive { return true }
+        switch app.layoutRoute {
+        case .video, .live, .featured: return true
+        default: return false
+        }
+    }
+
+    var body: some View {
+        Group {
+            if Platform.isPhone {
+                PhoneRootView()
+            } else {
+                RootView()
+            }
+        }
+        .environment(\.colorScheme, resolvedScheme)
+        .preferredColorScheme(wantsDarkStatusBar ? .dark : settings.appearance.colorScheme)
+        .onAppear { syncWindowStyle() }
+        .onChange(of: settings.appearance) { _, _ in syncWindowStyle() }
+        .onChange(of: wantsDarkStatusBar) { _, _ in syncWindowStyle() }
+    }
+
+    private func syncWindowStyle() {
+        if Platform.isPhone && wantsDarkStatusBar {
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                for window in scene.windows {
+                    window.overrideUserInterfaceStyle = .unspecified
+                }
+            }
+        } else {
+            settings.appearance.apply()
+        }
+    }
+}
+
 final class IOSAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         do { try HLSProxy.shared.start() } catch { log("proxy start failed: \(error)") }

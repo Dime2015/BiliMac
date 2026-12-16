@@ -687,7 +687,7 @@ private struct SessionRow: View {
     }
 }
 
-private struct ConversationView: View {
+struct ConversationView: View {
     let session: ChatSession
     var onBack: (() -> Void)? = nil
     @ObservedObject private var center = MessageCenter.shared

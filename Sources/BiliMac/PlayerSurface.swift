@@ -932,6 +932,20 @@ private extension View {
     }
 }
 
+/// Hugs its child's intrinsic width up to `maxWidth` without stretching narrow children.
+private struct CappedWidth: Layout {
+    let maxWidth: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let s = subviews.first else { return .zero }
+        let cap = min(proposal.width ?? maxWidth, maxWidth)
+        let sz = s.sizeThatFits(ProposedViewSize(width: cap, height: proposal.height))
+        return CGSize(width: min(sz.width, cap), height: sz.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// Avatar · channel · title — top-left, away from burned-in subtitles.
 struct PlayerHeaderView: View {
     let header: PlayerHeader
@@ -957,7 +971,7 @@ struct PlayerHeaderView: View {
                 }
             }
             if !header.owner.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
+                let ownerCol = VStack(alignment: .leading, spacing: 0) {
                     let ownerText = Text(header.owner)
                         .font(.system(size: Platform.isIOS ? 13 : 12.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.90))
@@ -995,7 +1009,14 @@ struct PlayerHeaderView: View {
                     }
                 }
                 #if os(iOS)
-                .frame(maxWidth: 150, alignment: .leading)
+                CappedWidth(maxWidth: 150) { ownerCol }
+                if !header.title.isEmpty {
+                    Text("·")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                #else
+                ownerCol
                 #endif
             }
             let titleText = Text(header.title)
@@ -1077,7 +1098,7 @@ private struct MiniProgress: View {
     }
 }
 
-private struct PhaseOverlay: View {
+struct PhaseOverlay: View {
     @ObservedObject var controller: PlayerController
     @ObservedObject var clock: PlaybackClock
     init(controller: PlayerController) { self.controller = controller; clock = controller.clock }
@@ -1105,7 +1126,7 @@ private struct PhaseOverlay: View {
 }
 
 /// 试看: a label at the top while the clip plays, and a curtain with the way to the full video when it ends.
-private struct PreviewOverlay: View {
+struct PreviewOverlay: View {
     @ObservedObject var controller: PlayerController
     var topInset: CGFloat = 0
 
@@ -1161,7 +1182,7 @@ struct PictureClickLayer: View {
 }
 
 #if os(iOS)
-private struct TouchPlayerGestureLayer: View {
+struct TouchPlayerGestureLayer: View {
     @ObservedObject var controller: PlayerController
     @ObservedObject var ui: PlayerChrome
     var allowVerticalDrag: Bool = true
@@ -2568,7 +2589,7 @@ struct Sparkline: View {
 }
 
 /// Brief centre-of-picture confirmation for play/pause, seeking, volume and speed.
-private struct FlashView: View {
+struct FlashView: View {
     @ObservedObject var controller: PlayerController
     @State private var shown: PlayerController.Flash?
     @State private var visible = false
