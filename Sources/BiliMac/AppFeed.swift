@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 
 /// 首页「推荐」from the phone app's feed.
 ///
@@ -70,6 +73,16 @@ enum AppAPI {
     private static let appKey = "4409e2ce8ffd12b8"
     private static let appSecret = "59b43e04ad6965f34319062b478f83dd"
     private static let userAgent = "Mozilla/5.0 BiliDroid/8.20.0 os/android model/Pixel mobi_app/android build/8200300 channel/master innerVer/8200300 osVer/14 network/2"
+    private static let buvidDefaultsKey = "appFeedBuvid"
+    /// Stable device buvid shared across phone feed requests (cookie buvid3 when available, else persisted ID).
+    private static let stableBuvid: String = {
+        if let b = CookieJar.shared["buvid3"], !b.isEmpty { return b }
+        let d = UserDefaults.standard
+        if let saved = d.string(forKey: buvidDefaultsKey), !saved.isEmpty { return saved }
+        let generated = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + "infoc"
+        d.set(generated, forKey: buvidDefaultsKey)
+        return generated
+    }()
     /// No cookies: the web login has nothing to do with these endpoints.
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -94,6 +107,7 @@ enum AppAPI {
         let q = signed(params)
         var r = URLRequest(url: URL(string: post ? url : url + "?" + q)!)
         r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(stableBuvid, forHTTPHeaderField: "buvid")
         if post {
             r.httpMethod = "POST"
             r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -140,11 +154,12 @@ enum AppAPI {
         return d.obj("data")?.int("mid") ?? 0
     }
 
-    /// One page of the phone feed. `idx` 0 is a fresh pull; afterwards pass the `next` this returned.
-    static func feed(token: String, idx: Int) async throws -> (cards: [VideoCard], next: Int) {
+    /// One page of the phone feed. Pass `pull: true` with `topIdx` + incrementing `flush` on refresh,
+    /// and `pull: false` with the prior page's minimum `idx` on scroll-down pagination.
+    static func feed(token: String, idx: Int, pull: Bool = true, flush: Int = 0) async throws -> (cards: [VideoCard], minIdx: Int, maxIdx: Int) {
         let d = try await send("https://app.bilibili.com/x/v2/feed/index", [
             "access_key": token, "build": "8200300", "mobi_app": "android", "platform": "android", "device": "phone",
-            "c_locale": "zh_CN", "s_locale": "zh_CN", "idx": "\(idx)", "pull": idx == 0 ? "true" : "false", "flush": "0",
+            "c_locale": "zh_CN", "s_locale": "zh_CN", "idx": "\(idx)", "pull": pull ? "true" : "false", "flush": "\(flush)",
             "column": "2", "fnval": "4048", "fnver": "0", "force_host": "0", "fourk": "1", "network": "wifi", "qn": "32",
             "recsys_mode": "0", "voice_balance": "0", "login_event": "0",
         ], post: false)
@@ -153,24 +168,82 @@ enum AppAPI {
         }
         let items = data.arr("items")
         let cards = items.compactMap(card)
-        return (cards, items.last?.int("idx") ?? idx)
+        let idxs = items.compactMap { $0.int("idx") }
+        let minIdx = idxs.min() ?? idx
+        let maxIdx = idxs.max() ?? idx
+        return (cards, minIdx, maxIdx)
+    }
+
+    /// Sends an explicit negative-feedback signal (`three_point_v2` reason) for a phone feed card.
+    static func dislike(token: String, card: VideoCard, option: FeedDislikeOption) async throws {
+        let meta = card.feedMeta
+        let targetID = meta?.param ?? card.aid.map(String.init) ?? ""
+        guard !targetID.isEmpty else { return }
+        var params: [String: String] = [
+            "access_key": token,
+            "build": "8200300",
+            "mobi_app": "android",
+            "platform": "android",
+            "device": "phone",
+            "goto": meta?.goto ?? "av",
+            "id": targetID,
+        ]
+        if let mid = card.ownerMid, mid > 0 { params["mid"] = "\(mid)" }
+        if let rid = meta?.rid { params["rid"] = "\(rid)" }
+        if let tid = meta?.tid { params["tid"] = "\(tid)" }
+        if let trackID = meta?.trackID, !trackID.isEmpty { params["track_id"] = trackID }
+        if option.isFeedback {
+            params["feedback_id"] = "\(option.id)"
+        } else {
+            params["reason_id"] = "\(option.id)"
+        }
+        let d = try await send("https://app.bilibili.com/x/feed/dislike", params, post: false)
+        guard d.int("code") == 0 else {
+            throw APIError(description: d.str("message") ?? L("提交反馈失败"))
+        }
     }
 
     private static func card(_ j: JSON) -> VideoCard? {
         guard j.str("card_goto") == "av" || j.str("goto") == "av" else { return nil }
-        let args = j.obj("args"), player = j.obj("player_args")
+        let args = j.obj("args"), player = j.obj("player_args"), up = j.obj("up_args")
         guard let aid = args?.int("aid") ?? player?.int("aid") ?? j.int("param"), aid > 0 else { return nil }
         // cover_left_icon: 1 = plays, 3 = danmaku (the second slot is sometimes something else).
         let danmaku = j.int("cover_left_icon_2") == 3 ? parseCountText(j.str("cover_left_text_2")) : nil
         let reason = j.obj("rcmd_reason_style")?.str("text")
+        let face = imageURL(up?.str("up_face") ?? j.obj("avatar")?.str("cover") ?? j.obj("mask")?.obj("avatar")?.str("cover"))
+        var dislikeOptions: [FeedDislikeOption] = []
+        var feedbackOptions: [FeedDislikeOption] = []
+        for group in j.arr("three_point_v2") {
+            let type = group.str("type")
+            guard type == "dislike" || type == "feedback" else { continue }
+            let isFeedback = (type == "feedback")
+            for reasonItem in group.arr("reasons") {
+                guard let id = reasonItem.int("id"), let name = reasonItem.str("name"), !name.isEmpty else { continue }
+                let option = FeedDislikeOption(id: id, name: name, toast: reasonItem.str("toast"), isFeedback: isFeedback)
+                if isFeedback { feedbackOptions.append(option) } else { dislikeOptions.append(option) }
+            }
+        }
+        let feedMeta = FeedCardMeta(
+            goto: j.str("goto") ?? "av",
+            param: j.str("param") ?? "\(aid)",
+            idx: j.int("idx"),
+            trackID: j.str("track_id"),
+            rid: args?.int("rid"),
+            tid: args?.int("tid"),
+            dislikeOptions: dislikeOptions,
+            feedbackOptions: feedbackOptions
+        )
         return VideoCard(
             bvid: av2bv(aid), cid: player?.int("cid").flatMap { $0 > 0 ? $0 : nil }, aid: aid,
             title: plainTitle(j.str("title") ?? ""), cover: imageURL(j.str("cover")),
-            owner: args?.str("up_name") ?? "", ownerMid: args?.int("up_id"),
+            owner: args?.str("up_name") ?? up?.str("up_name") ?? "",
+            ownerMid: args?.int("up_id") ?? up?.int("up_id"),
+            ownerFace: face,
             views: j.int("cover_left_icon_1") == 1 ? parseCountText(j.str("cover_left_text_1")) : nil,
             danmaku: danmaku,
             duration: player?.int("duration") ?? parseDurationText(j.str("cover_right_text")),
-            reason: reason.flatMap { $0.isEmpty ? nil : $0 })
+            reason: reason.flatMap { $0.isEmpty ? nil : $0 },
+            feedMeta: feedMeta)
     }
 }
 

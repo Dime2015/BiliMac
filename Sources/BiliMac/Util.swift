@@ -161,6 +161,12 @@ func thumbnail(_ u: URL?, width: Int) -> URL? {
     return URL(string: u.absoluteString + "@\(width)w_\(width * 9 / 16)h_1c.webp")
 }
 
+/// Square CDN resize for UP主 avatars.
+func avatarThumbnail(_ u: URL?, size: Int) -> URL? {
+    guard let u, u.host?.hasSuffix("hdslb.com") == true, !u.path.contains("@") else { return u }
+    return URL(string: u.absoluteString + "@\(size)w_\(size)h_1c.webp")
+}
+
 /// The words inside bilibili's <em class="keyword"> marks in a search result title.
 func keywordHighlights(_ s: String) -> [String] {
     guard s.contains("<em") else { return [] }
@@ -268,10 +274,17 @@ struct ActiveTimeline<Content: View>: View {
 final class ImageCache {
     static let shared = ImageCache()
     private let cache = NSCache<NSURL, PlatformImage>()
+    private let cgCache = NSCache<NSURL, CGImage>()
     private let blurredCache = NSCache<NSString, PlatformImage>()
     private static let blurContext = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
     private var inflight: [URL: Task<PlatformImage?, Never>] = [:]
+    private var inflightCG: [URL: Task<CGImage?, Never>] = [:]
+    private var prefetchTasks: [URL: Task<Void, Never>] = [:]
+    private var prefetchQueue: [URL] = []
+    private var prefetchQueued: Set<URL> = []
+    private var prefetchMaxPixels: [URL: Int] = [:]
+    private static let maxConcurrentPrefetches = 6
     #if os(iOS)
     private var memoryToken: NSObjectProtocol?
     #endif
@@ -280,25 +293,38 @@ final class ImageCache {
         c.urlCache = URLCache(memoryCapacity: Platform.isIOS ? 24 << 20 : 32 << 20,
                               diskCapacity: Platform.isIOS ? 160 << 20 : 256 << 20)
         c.requestCachePolicy = .returnCacheDataElseLoad
-        c.httpMaximumConnectionsPerHost = 6
+        c.httpMaximumConnectionsPerHost = 12
         return URLSession(configuration: c)
     }()
 
     init() {
         #if os(iOS)
         cache.totalCostLimit = 80 << 20
+        cgCache.totalCostLimit = 80 << 20
         blurredCache.totalCostLimit = 16 << 20
         memoryToken = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
             self?.cache.removeAllObjects()
+            self?.cgCache.removeAllObjects()
             self?.blurredCache.removeAllObjects()
         }
         #else
         cache.totalCostLimit = 200 << 20
+        cgCache.totalCostLimit = 200 << 20
         blurredCache.totalCostLimit = 24 << 20
         #endif
     }
 
     func cached(_ url: URL) -> PlatformImage? { cache.object(forKey: url as NSURL) }
+
+    func cachedCGImage(_ url: URL) -> CGImage? {
+        if let cg = cgCache.object(forKey: url as NSURL) { return cg }
+        if let cg = cache.object(forKey: url as NSURL)?.platformCGImage {
+            let cost = cg.bytesPerRow * cg.height
+            cgCache.setObject(cg, forKey: url as NSURL, cost: cost)
+            return cg
+        }
+        return nil
+    }
 
     func cachedImage(for url: URL?) -> PlatformImage? { url.flatMap { cached($0) } }
 
@@ -308,6 +334,11 @@ final class ImageCache {
 
     func load(_ url: URL) async -> PlatformImage? {
         if let i = cached(url) { return i }
+        if let cg = cgCache.object(forKey: url as NSURL) {
+            let img = PlatformImage.fromCGImage(cg)
+            cache.setObject(img, forKey: url as NSURL, cost: cg.bytesPerRow * cg.height)
+            return img
+        }
         let existing: Task<PlatformImage?, Never> = lock.withLock {
             if let t = inflight[url] { return t }
             let t = Task<PlatformImage?, Never> { [self] in
@@ -323,14 +354,94 @@ final class ImageCache {
                     PlatformImage.decodedFromData(data)
                 }.value
                 guard let img = decoded else { return nil }
-                let cost = img.platformCGImage.map { $0.bytesPerRow * $0.height } ?? (data.count * 4)
+                let cg = img.platformCGImage
+                let cost = cg.map { $0.bytesPerRow * $0.height } ?? (data.count * 4)
                 self.cache.setObject(img, forKey: url as NSURL, cost: cost)
+                if let cg {
+                    self.cgCache.setObject(cg, forKey: url as NSURL, cost: cost)
+                }
                 return img
             }
             inflight[url] = t
             return t
         }
         return await existing.value
+    }
+
+    func loadCGImage(_ url: URL, maxPixelSize: Int = 640) async -> CGImage? {
+        if let cg = cachedCGImage(url) { return cg }
+        let existing: Task<CGImage?, Never> = lock.withLock {
+            if let t = inflightCG[url] { return t }
+            let t = Task<CGImage?, Never> { [self] in
+                defer {
+                    self.lock.withLock { self.inflightCG[url] = nil }
+                }
+                var r = URLRequest(url: url)
+                r.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+                r.setValue(biliReferer, forHTTPHeaderField: "Referer")
+                guard let (data, _) = try? await self.session.data(for: r) else { return nil }
+                let decoded: CGImage? = await Task.detached(priority: .userInitiated) {
+                    PlatformImage.decodedCGImage(from: data, maxPixelSize: maxPixelSize)
+                }.value
+                guard let cg = decoded else { return nil }
+                let cost = cg.bytesPerRow * cg.height
+                self.cgCache.setObject(cg, forKey: url as NSURL, cost: cost)
+                let img = PlatformImage.fromCGImage(cg)
+                self.cache.setObject(img, forKey: url as NSURL, cost: cost)
+                return cg
+            }
+            inflightCG[url] = t
+            return t
+        }
+        return await existing.value
+    }
+
+    func prefetch(_ urls: [URL], maxPixelSize: Int = 640) {
+        lock.withLock {
+            for url in urls {
+                if cgCache.object(forKey: url as NSURL) != nil { continue }
+                if inflightCG[url] != nil || prefetchTasks[url] != nil || prefetchQueued.contains(url) { continue }
+                prefetchQueue.append(url)
+                prefetchQueued.insert(url)
+                prefetchMaxPixels[url] = maxPixelSize
+            }
+            pumpPrefetchLocked()
+        }
+    }
+
+    func cancelPrefetch(_ urls: Set<URL>) {
+        guard !urls.isEmpty else { return }
+        lock.withLock {
+            if !prefetchQueue.isEmpty {
+                prefetchQueue.removeAll { urls.contains($0) }
+            }
+            for u in urls {
+                prefetchQueued.remove(u)
+                prefetchMaxPixels.removeValue(forKey: u)
+                prefetchTasks.removeValue(forKey: u)?.cancel()
+            }
+            pumpPrefetchLocked()
+        }
+    }
+
+    private func pumpPrefetchLocked() {
+        while prefetchTasks.count < Self.maxConcurrentPrefetches, !prefetchQueue.isEmpty {
+            let url = prefetchQueue.removeFirst()
+            prefetchQueued.remove(url)
+            let px = prefetchMaxPixels.removeValue(forKey: url) ?? 640
+            if cgCache.object(forKey: url as NSURL) != nil || inflightCG[url] != nil { continue }
+            let task = Task<Void, Never>(priority: .utility) { [self] in
+                defer {
+                    self.lock.withLock {
+                        self.prefetchTasks[url] = nil
+                        self.pumpPrefetchLocked()
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                _ = await self.loadCGImage(url, maxPixelSize: px)
+            }
+            prefetchTasks[url] = task
+        }
     }
 
     /// Pre-blurs a small thumbnail once off the main thread so full-screen cards/remotes never run live GPU blur passes.
@@ -415,7 +526,11 @@ struct RemoteImage: View {
             guard let url else { image = nil; return }
             if let i = ImageCache.shared.cached(url) { if image !== i { image = i }; return }
             let i = await ImageCache.shared.load(url)
-            withAnimation(.easeOut(duration: 0.25)) { image = i }
+            if ScrollActivity.active {
+                image = i
+            } else {
+                withAnimation(.easeOut(duration: 0.25)) { image = i }
+            }
         }
     }
 }
@@ -424,7 +539,7 @@ struct Avatar: View {
     let url: URL?
     var size: CGFloat = 32
     var body: some View {
-        RemoteImage(url: url.flatMap { URL(string: $0.absoluteString + "@\(Int(size * 2))w_\(Int(size * 2))h_1c.webp") })
+        RemoteImage(url: avatarThumbnail(url, size: Int(size * 2)))
             .frame(width: size, height: size)
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(.primary.opacity(0.08)))

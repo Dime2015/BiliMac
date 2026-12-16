@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -8,6 +11,7 @@ struct RootView: View {
     @ObservedObject private var settings = AppSettings.shared
     #if os(iOS)
     @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    @ObservedObject private var fullscreenDrag = DetailDragCoordinator.fullscreen
     #endif
     @Namespace private var playerNS
     /// Narrow window (macOS) or compact/portrait width (iPadOS < 880 pt).
@@ -28,7 +32,6 @@ struct RootView: View {
             let bottomInset: CGFloat = 0
             let topLeading: AnyView? = nil
             let topTrailing: AnyView? = nil
-            let onSwipeExitFull: (() -> Void)? = nil
             #else
             let topInset: CGFloat = 24
             let leadingInset: CGFloat = 0
@@ -49,21 +52,26 @@ struct RootView: View {
                     }
                 }
             )
-            let onSwipeExitFull: (() -> Void)? = { app.exitPlayerMode() }
             #endif
             PlayerSurface(controller: p, chrome: .full, mode: app.playerMode,
                           onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
                           onDoubleClick: { app.playerDoubleClick() },
                           topInset: topInset, bottomInset: bottomInset,
                           header: app.nowCard.map { c in
-                              PlayerHeader(title: c.title.isEmpty ? (app.nowDetail?.title ?? "") : c.title,
-                                           owner: c.owner.isEmpty ? (app.nowDetail?.ownerName ?? "") : c.owner,
-                                           face: app.nowDetail?.ownerFace)
+                              let ownerMid = c.ownerMid ?? app.nowDetail?.ownerMid
+                              return PlayerHeader(
+                                  title: c.title.isEmpty ? (app.nowDetail?.title ?? "") : c.title,
+                                  owner: c.owner.isEmpty ? (app.nowDetail?.ownerName ?? "") : c.owner,
+                                  face: app.nowDetail?.ownerFace ?? c.ownerFace,
+                                  onOwnerTap: (ownerMid ?? 0) > 0 ? {
+                                      app.exitPlayerMode()
+                                      app.go(.space(ownerMid!))
+                                  } : nil
+                              )
                           },
                           topLeading: topLeading,
                           topTrailing: topTrailing,
-                          headerLeadingInset: leadingInset,
-                          onSwipeExitFull: onSwipeExitFull)
+                          headerLeadingInset: leadingInset)
                 .matchedGeometryEffect(id: "player", in: playerNS)
                 .background(.black)
                 .environment(\.colorScheme, .dark)
@@ -78,10 +86,10 @@ struct RootView: View {
         Color.clear
             .background {
                 ZStack {
-                    if extDisplay.isExternalPlaybackActive,
-                       !extDisplay.isCustomExternalCanvasActive,
-                       let activePlayer = app.nowPlaying?.player ?? extDisplay.activeLive?.player {
-                        VideoLayer(player: activePlayer, enablesPiP: false, isExternalDisplayLayer: false)
+                    if (extDisplay.isExternalDirectActive || extDisplay.isHandshakingExternal),
+                       !routeHostsPlayer,
+                       let activePlayer = app.nowPlaying?.player ?? app.activeLive?.player {
+                        VideoLayer(player: activePlayer, enablesPiP: true)
                             .frame(width: 320, height: 180)
                             .allowsHitTesting(false)
                             .onAppear { extDisplay.observe(player: activePlayer) }
@@ -93,11 +101,14 @@ struct RootView: View {
                 }
             }
             .overlay {
+                let fsPullable = (app.route != .featured)
+                let fsDragging = app.immersive && fsPullable && (fullscreenDrag.isDragging || fullscreenDrag.isDismissing || fullscreenDrag.dragOffset > 0.5)
+                let fsProgress = fsDragging ? fullscreenDrag.progress(for: 760) : 0
                 iPadNormalLayers
-                    .scaleEffect(app.immersive ? 0.97 : 1)
-                    .opacity(app.immersive ? 0 : 1)
+                    .scaleEffect(app.immersive ? (fsDragging ? (0.96 + 0.04 * fsProgress) : 0.97) : 1)
+                    .opacity(app.immersive ? (fsDragging ? Double(0.45 + 0.55 * fsProgress) : 0) : 1)
                     .allowsHitTesting(!app.immersive)
-                    .animation(Motion.smooth, value: app.immersive)
+                    .animation(fullscreenDrag.isDragging ? nil : Motion.smooth, value: app.immersive)
                     .environment(\.playerNamespace, playerNS)
             }
             .overlay {
@@ -105,18 +116,71 @@ struct RootView: View {
             }
             .overlay {
                 if app.immersive {
-                    FillStack { fullPlayer }
-                        .ignoresSafeArea()
-                        .zIndex(5)
-                        .transition(.opacity)
+                    GeometryReader { fg in
+                        let fsPullable = (app.route != .featured)
+                        let fsDragging = fsPullable && (fullscreenDrag.isDragging || fullscreenDrag.isDismissing || fullscreenDrag.dragOffset > 0.5)
+                        let p = fsPullable ? fullscreenDrag.progress(for: fg.size.height) : 0
+                        FillStack { fullPlayer }
+                            .overlay(alignment: .top) {
+                                if fsPullable {
+                                    ZStack(alignment: .top) {
+                                        TopPullGrabberBar(dragOffset: fullscreenDrag.dragOffset, isDarkSurface: true, compactHeight: !fullscreenDrag.isDragging)
+                                            .padding(.top, fullscreenDrag.isDragging ? 10 : 3)
+                                            .opacity(fullscreenDrag.isDragging ? 1 : 0.42)
+                                            .allowsHitTesting(false)
+                                        TopPullHintPill(text: L("松手退出全屏"), isVisible: fullscreenDrag.isDragging, crossed: fullscreenDrag.crossedDetent)
+                                            .padding(.top, 10)
+                                    }
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: fsDragging ? max(12, p * 26) : 0, style: .continuous))
+                            .scaleEffect(fsDragging ? (fullscreenDrag.isDismissing ? 0.88 : (1 - p * 0.12)) : 1, anchor: .bottom)
+                            .offset(y: fsPullable ? fullscreenDrag.dragOffset * 0.78 : 0)
+                            .opacity(fsDragging && fullscreenDrag.isDismissing ? 0 : 1)
+                            .shadow(color: .black.opacity(fsDragging ? 0.45 : 0), radius: 28, y: 12)
+                            .background {
+                                TopPullGestureInstaller(
+                                    contextKind: .fullscreenPlayer,
+                                    enabled: fsPullable
+                                        && !extDisplay.isCinemaRemoteVisible
+                                        && !extDisplay.isZeroBrightnessDimActive
+                                        && !fullscreenDrag.isDismissing
+                                        && !app.showLogin,
+                                    onDrag: { dy in fullscreenDrag.updateDrag(dy) },
+                                    onEnd: { dy, vy in
+                                        if TopPullArbitration.shouldCommit(dy: Double(dy), vy: Double(vy)) {
+                                            Haptics.impact(.soft)
+                                            fullscreenDrag.reset()
+                                            app.exitPlayerMode()
+                                        } else {
+                                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                                fullscreenDrag.reset()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                    }
+                    .ignoresSafeArea()
+                    .zIndex(5)
+                    .transition(.opacity)
+                    .onDisappear { fullscreenDrag.reset() }
                 }
             }
-            .statusBarHidden(app.immersive || extDisplay.dimScreenForExternalPlayback)
+            .statusBarHidden(app.immersive || extDisplay.isZeroBrightnessDimActive)
             .environment(\.iPadLayoutTier, iPadTier)
         #endif
     }
 
     #if os(iOS)
+    private var routeHostsPlayer: Bool {
+        if app.immersive { return true }
+        switch app.layoutRoute {
+        case .video, .live, .featured: return true
+        default: return false
+        }
+    }
+
     @ViewBuilder private var iPadNormalLayers: some View {
         if app.layoutRoute == .settings {
             SettingsPage()
@@ -231,25 +295,20 @@ struct RootView: View {
         #endif
         #if os(iOS)
         .overlay {
-            if extDisplay.showCinemaRemote && extDisplay.isDedicatedExternalActive && (app.nowPlaying != nil || extDisplay.activeLive != nil) {
+            if extDisplay.isCinemaRemoteVisible
+                && (app.nowPlaying != nil || app.activeLive != nil) {
                 ExternalCinemaRemoteView()
-                    .environmentObject(app)
                     .zIndex(15)
                     .transition(.opacity)
             }
         }
         .overlay {
-            if extDisplay.dimScreenForExternalPlayback {
+            if extDisplay.isZeroBrightnessDimActive {
                 ExternalBlackScreenDimOverlay {
-                    extDisplay.dimScreenForExternalPlayback = false
+                    extDisplay.send(.userToggledScreenDim(false))
                 }
                 .zIndex(20)
                 .transition(.opacity)
-            }
-        }
-        .onChange(of: app.nowCard?.bvid) { _, newValue in
-            if newValue != nil && extDisplay.isDedicatedExternalActive {
-                extDisplay.showCinemaRemote = true
             }
         }
         #endif
@@ -910,8 +969,8 @@ struct NowPlayingBar: View {
             HStack(spacing: 10) {
                 Button {
                     #if os(iOS)
-                    if extDisplay.isDedicatedExternalActive {
-                        extDisplay.showCinemaRemote = true
+                    if extDisplay.isExternalDirectActive {
+                        extDisplay.send(.userRequestedCinemaRemote)
                     } else {
                         app.expandNowPlaying()
                     }
@@ -921,7 +980,7 @@ struct NowPlayingBar: View {
                 } label: {
                     HStack(spacing: 10) {
                         #if os(iOS)
-                        if extDisplay.isDedicatedExternalActive {
+                        if extDisplay.isExternalDirectActive {
                             ZStack {
                                 Color.black
                                 RemoteImage(url: thumbnail(app.nowCard?.cover, width: 240), contentMode: .fill)
@@ -988,8 +1047,8 @@ struct NowPlayingBar: View {
         return HStack(spacing: compactThumb ? 10 : 14) {
             Button {
                 #if os(iOS)
-                if extDisplay.isDedicatedExternalActive {
-                    extDisplay.showCinemaRemote = true
+                if extDisplay.isExternalDirectActive {
+                    extDisplay.send(.userRequestedCinemaRemote)
                 } else {
                     app.expandNowPlaying()
                 }
@@ -998,7 +1057,7 @@ struct NowPlayingBar: View {
                 #endif
             } label: {
                 #if os(iOS)
-                if extDisplay.isDedicatedExternalActive {
+                if extDisplay.isExternalDirectActive {
                     ZStack {
                         Color.black
                         RemoteImage(url: thumbnail(app.nowCard?.cover, width: 320), contentMode: .fill)
@@ -1037,8 +1096,8 @@ struct NowPlayingBar: View {
             VStack(alignment: .leading, spacing: 3) {
                 Button {
                     #if os(iOS)
-                    if extDisplay.isDedicatedExternalActive {
-                        extDisplay.showCinemaRemote = true
+                    if extDisplay.isExternalDirectActive {
+                        extDisplay.send(.userRequestedCinemaRemote)
                     } else {
                         app.expandNowPlaying()
                     }
@@ -1118,8 +1177,8 @@ struct NowPlayingBar: View {
             VolumeBar(player: player, sliderWidth: volumeSliderWidth)
             Button {
                 #if os(iOS)
-                if extDisplay.isDedicatedExternalActive {
-                    extDisplay.showCinemaRemote = true
+                if extDisplay.isExternalDirectActive {
+                    extDisplay.send(.userRequestedCinemaRemote)
                 } else {
                     app.expandNowPlaying()
                 }
@@ -1344,52 +1403,3 @@ extension View {
         if let ns { matchedGeometryEffect(id: "player", in: ns) } else { self }
     }
 }
-
-#if os(iOS)
-private struct ExternalBlackScreenDimOverlay: View {
-    let onWake: () -> Void
-    @State private var hintOpacity: Double = 0.32
-    @State private var fadeTask: Task<Void, Never>?
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack {
-                Spacer()
-                Text(L("外接播放中 · 双击唤醒屏幕"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(hintOpacity))
-                    .padding(.bottom, 28)
-            }
-        }
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onWake()
-        }
-        .onTapGesture(count: 1) {
-            scheduleHintFade(initialOpacity: 0.28, delay: 2.0)
-        }
-        .onAppear {
-            scheduleHintFade(initialOpacity: 0.32, delay: 2.5)
-        }
-        .onDisappear {
-            fadeTask?.cancel()
-            fadeTask = nil
-        }
-    }
-
-    private func scheduleHintFade(initialOpacity: Double, delay: Double) {
-        fadeTask?.cancel()
-        hintOpacity = initialOpacity
-        fadeTask = Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.6)) {
-                hintOpacity = 0
-            }
-        }
-    }
-}
-#endif

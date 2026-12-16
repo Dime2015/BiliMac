@@ -111,26 +111,70 @@ extension PlatformImage {
         #endif
     }
 
-    static func decodedFromData(_ data: Data) -> PlatformImage? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return PlatformImage(data: data) }
+    private static let colorSpaceLock = NSLock()
+    private static var _displayColorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    static var displayColorSpace: CGColorSpace {
+        colorSpaceLock.withLock { _displayColorSpace }
+    }
+
+    #if os(macOS)
+    @MainActor static func refreshDisplayColorSpace() {
+        let cs = NSScreen.main?.colorSpace?.cgColorSpace
+            ?? NSScreen.screens.first?.colorSpace?.cgColorSpace
+            ?? CGColorSpace(name: CGColorSpace.displayP3)
+            ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        colorSpaceLock.withLock { _displayColorSpace = cs }
+    }
+    #endif
+
+    /// Decodes compressed image data (WebP/JPEG/PNG) off the main thread and blits into display-matched
+    /// BGRA8888 (opaque when alpha is absent) so CoreAnimation / ColorSync perform zero runtime conversions.
+    static func decodedCGImage(from data: Data, maxPixelSize: Int = 1600) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let decoded: CGImage?
         if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
            let pw = props[kCGImagePropertyPixelWidth] as? Int,
            let ph = props[kCGImagePropertyPixelHeight] as? Int,
-           max(pw, ph) > 1600 {
+           max(pw, ph) > maxPixelSize {
             let opts: [CFString: Any] = [
-                kCGImageSourceThumbnailMaxPixelSize: 1600,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
             ]
-            if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) {
-                return fromCGImage(cg)
-            }
+            decoded = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+        } else {
+            decoded = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }
-        guard let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
-            return PlatformImage(data: data)
+        guard let raw = decoded else { return nil }
+        let w = raw.width, h = raw.height
+        guard w > 0, h > 0 else { return raw }
+        let aInfo = raw.alphaInfo
+        let isOpaque = (aInfo == .none || aInfo == .noneSkipFirst || aInfo == .noneSkipLast)
+        let alphaFlag = isOpaque ? CGImageAlphaInfo.noneSkipFirst.rawValue : CGImageAlphaInfo.premultipliedFirst.rawValue
+        let bitmapInfo = alphaFlag | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: displayColorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return raw
         }
-        return fromCGImage(cg)
+        ctx.interpolationQuality = .high
+        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? raw
+    }
+
+    static func decodedFromData(_ data: Data) -> PlatformImage? {
+        if let cg = decodedCGImage(from: data, maxPixelSize: 1600) {
+            return fromCGImage(cg)
+        }
+        return PlatformImage(data: data)
     }
 }
 
@@ -290,102 +334,26 @@ enum Platform {
     }
 
     @MainActor static var isSystemVolumeAvailable: Bool {
-        SystemVolumeController.shared.isAvailable
+        VolumeRouteCoordinator.shared.isSystemVolumeAvailable
     }
 
     @MainActor static func systemVolume() -> Float {
-        SystemVolumeController.shared.currentVolume()
+        VolumeRouteCoordinator.shared.currentSystemVolume()
     }
 
     @MainActor static func beginSystemVolumeGesture() {
-        SystemVolumeController.shared.beginGesture()
+        VolumeRouteCoordinator.shared.beginSystemVolumeGesture()
     }
 
     @MainActor static func setSystemVolume(_ value: Float) -> Bool {
-        SystemVolumeController.shared.setVolume(value)
+        VolumeRouteCoordinator.shared.setSystemVolume(value)
     }
 
     @MainActor static func endSystemVolumeGesture() {
-        SystemVolumeController.shared.endGesture()
+        VolumeRouteCoordinator.shared.endSystemVolumeGesture()
     }
     #endif
 }
-
-#if os(iOS)
-/// Drives iPadOS hardware / AirPlay output volume during vertical touch swipes via an offscreen MPVolumeView.
-@MainActor
-private final class SystemVolumeController {
-    static let shared = SystemVolumeController()
-
-    private lazy var volumeView: MPVolumeView = {
-        let v = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 100, height: 40))
-        v.alpha = 0.01
-        v.isUserInteractionEnabled = false
-        return v
-    }()
-    private var detachWorkItem: DispatchWorkItem?
-    private var lastTargetVolume: Float?
-
-    private init() {}
-
-    var isAvailable: Bool {
-        findSlider(in: volumeView) != nil
-    }
-
-    func currentVolume() -> Float {
-        AVAudioSession.sharedInstance().outputVolume
-    }
-
-    func beginGesture() {
-        detachWorkItem?.cancel()
-        detachWorkItem = nil
-        if volumeView.superview == nil, let window = Platform.mainWindow ?? Platform.activeWindow {
-            window.addSubview(volumeView)
-            volumeView.layoutIfNeeded()
-        }
-    }
-
-    func setVolume(_ value: Float) -> Bool {
-        let clamped = min(max(value, 0), 1)
-        let justAttached = (volumeView.superview == nil)
-        beginGesture()
-        guard let slider = findSlider(in: volumeView) else { return false }
-        lastTargetVolume = clamped
-        slider.setValue(clamped, animated: false)
-        slider.sendActions(for: .valueChanged)
-        if justAttached {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-                guard let self,
-                      self.volumeView.superview != nil,
-                      let target = self.lastTargetVolume,
-                      let s = self.findSlider(in: self.volumeView) else { return }
-                s.setValue(target, animated: false)
-                s.sendActions(for: .valueChanged)
-            }
-        }
-        return true
-    }
-
-    func endGesture() {
-        findSlider(in: volumeView)?.sendActions(for: .touchUpInside)
-        detachWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            self?.volumeView.removeFromSuperview()
-            self?.lastTargetVolume = nil
-        }
-        detachWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
-    }
-
-    private func findSlider(in view: UIView) -> UISlider? {
-        if let slider = view as? UISlider { return slider }
-        for subview in view.subviews {
-            if let slider = findSlider(in: subview) { return slider }
-        }
-        return nil
-    }
-}
-#endif
 
 extension View {
     @ViewBuilder func hoverCursor() -> some View {

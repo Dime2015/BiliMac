@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 
 struct VideoCard: Identifiable, Hashable {
     var bvid: String
@@ -22,6 +25,8 @@ struct VideoCard: Identifiable, Hashable {
     var episode: EpisodeRef? = nil
     /// e.g. 充电专属 / 付费 on dynamic items.
     var badge: String? = nil
+    /// Phone feed recommendation metadata (`three_point_v2`, `track_id`, `idx`, etc.).
+    var feedMeta: FeedCardMeta? = nil
     var id: String { bvid }
 
     var url: URL {
@@ -38,7 +43,7 @@ struct VideoCard: Identifiable, Hashable {
             bvid: bvid, cid: j.int("cid").flatMap { $0 > 0 ? $0 : nil }, aid: j.int("aid") ?? j.int("id"),
             title: plainTitle(j.str("title") ?? ""), cover: imageURL(j.str("pic") ?? j.str("cover")),
             owner: owner?.str("name") ?? j.str("author") ?? "", ownerMid: owner?.int("mid") ?? j.int("mid"),
-            ownerFace: imageURL(owner?.str("face")),
+            ownerFace: imageURL(owner?.str("face") ?? j.str("upic") ?? j.str("face")),
             views: stat?.int("view") ?? stat?.int("play") ?? j.int("play"),
             danmaku: stat?.int("danmaku") ?? j.int("video_review"),
             duration: j.int("duration") ?? parseDurationText(j.str("duration")),

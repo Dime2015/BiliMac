@@ -393,11 +393,15 @@ actor BiliAPI {
     }
 
     /// Home 「推荐」 grid.
-    func homeRecommend(page: Int) async throws -> [VideoCard] {
-        let d = try await signedGet("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd", [
-            "fresh_type": "4", "ps": "20", "fresh_idx": "\(page)", "fresh_idx_1h": "\(page)", "brush": "\(page)",
+    func homeRecommend(freshIdx: Int, freshIdx1h: Int, brush: Int, lastShowlist: String? = nil) async throws -> [VideoCard] {
+        var params = [
+            "fresh_type": "4", "ps": "20", "fresh_idx": "\(freshIdx)", "fresh_idx_1h": "\(freshIdx1h)", "brush": "\(brush)",
             "feed_version": "V8", "homepage_ver": "1", "y_num": "4", "last_y_num": "5", "web_location": "1430650",
-        ])
+        ]
+        if let lastShowlist, !lastShowlist.isEmpty {
+            params["last_showlist"] = lastShowlist
+        }
+        let d = try await signedGet("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd", params)
         return d.arr("item").filter { $0.str("goto") == "av" }.compactMap(VideoCard.archive)
     }
 
@@ -436,7 +440,8 @@ actor BiliAPI {
         let d = try await signedGet("https://api.bilibili.com/x/web-interface/wbi/search/type", [
             "search_type": "video", "keyword": keyword, "page": "\(page)",
         ])
-        return (d.arr("result").compactMap(VideoCard.archive), d.int("numPages") ?? 1)
+        let items = await enrichFaces(d.arr("result").compactMap(VideoCard.archive))
+        return (items, d.int("numPages") ?? 1)
     }
 
     struct HotWord: Hashable { let keyword: String; let icon: URL? }
@@ -526,6 +531,55 @@ actor BiliAPI {
         let d = try await get("https://api.bilibili.com/x/web-interface/archive/relation", ["bvid": bvid])
         return Relation(like: d.bool("like") ?? false, coin: d.int("coin") ?? 0,
                         favorite: d.bool("favorite") ?? false, attention: d.bool("attention") ?? false)
+    }
+
+    private var faceCache: [Int: URL] = [:]
+
+    /// Batch-resolves UP主 avatar URLs for feed cards whose source omitted `face`.
+    func enrichFaces(_ cards: [VideoCard]) async -> [VideoCard] {
+        guard !cards.isEmpty else { return cards }
+        if faceCache.count > 2000 { faceCache.removeAll(keepingCapacity: true) }
+        for c in cards {
+            guard let mid = c.ownerMid, mid > 0, let face = c.ownerFace else { continue }
+            faceCache[mid] = face
+        }
+        var seen = Set<Int>()
+        var missing: [Int] = []
+        for c in cards where c.ownerFace == nil {
+            guard let mid = c.ownerMid, mid > 0 else { continue }
+            if faceCache[mid] == nil, seen.insert(mid).inserted {
+                missing.append(mid)
+            }
+        }
+        if !missing.isEmpty && CookieJar.shared["SESSDATA"] != nil && !Env.demo {
+            for start in stride(from: 0, to: missing.count, by: 40) {
+                let chunk = missing[start..<min(start + 40, missing.count)]
+                let uids = chunk.map(String.init).joined(separator: ",")
+                var comp = URLComponents(string: "https://api.vc.bilibili.com/account/v1/user/cards")!
+                comp.queryItems = [URLQueryItem(name: "uids", value: uids)]
+                guard let url = comp.url,
+                      let (json, _) = try? await withTimeout(seconds: 2, {
+                          try await self.rawJSON(url)
+                      }),
+                      json.int("code") == 0,
+                      let items = json["data"] as? [JSON]
+                else {
+                    continue
+                }
+                for item in items {
+                    guard let mid = item.int("mid"), let face = imageURL(item.str("face")) else { continue }
+                    faceCache[mid] = face
+                }
+            }
+        }
+        return cards.map { card in
+            guard card.ownerFace == nil, let mid = card.ownerMid, mid > 0, let cached = faceCache[mid] else {
+                return card
+            }
+            var copy = card
+            copy.ownerFace = cached
+            return copy
+        }
     }
 
     /// UP 主 card: name, avatar, banner, counts, and whether you follow them.
@@ -912,11 +966,29 @@ actor BiliAPI {
         try await post("https://api.bilibili.com/x/v2/history/toview/del", ["aid": "\(aid)"])
     }
 
-    /// Reports playback progress so 历史记录 / 续播 stay in sync with the official apps.
-    func heartbeat(aid: Int?, bvid: String, cid: Int, episode: EpisodeRef? = nil, played: Int, realPlayed: Int, start: Int, first: Bool) async {
-        var f = ["bvid": bvid, "cid": "\(cid)", "played_time": "\(played)", "real_played_time": "\(realPlayed)",
+    enum HeartbeatEvent: Sendable { case start, tick, pause, ended }
+
+    /// Reports playback progress so 历史记录 / 续播 and completion signals stay in sync with the official apps.
+    func heartbeat(aid: Int?, bvid: String, cid: Int, episode: EpisodeRef? = nil, played: Int, realPlayed: Int, start: Int, event: HeartbeatEvent) async {
+        let playType: String
+        let reportedPlayed: Int
+        switch event {
+        case .start:
+            playType = "1"
+            reportedPlayed = played
+        case .tick:
+            playType = "0"
+            reportedPlayed = played
+        case .pause:
+            playType = "2"
+            reportedPlayed = played
+        case .ended:
+            playType = "4"
+            reportedPlayed = -1
+        }
+        var f = ["bvid": bvid, "cid": "\(cid)", "played_time": "\(reportedPlayed)", "real_played_time": "\(realPlayed)",
                  "realtime": "\(realPlayed)", "start_ts": "\(start)", "type": "3", "dt": "2",
-                 "play_type": first ? "1" : "0", "spmid": "333.788.0.0"]
+                 "play_type": playType, "spmid": "333.788.0.0"]
         if let aid { f["aid"] = "\(aid)" }
         // Episodes count as 追番 progress (type 4), as the website reports them.
         if let e = episode {

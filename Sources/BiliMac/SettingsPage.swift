@@ -532,12 +532,13 @@ private struct ExternalDisplaySection: View {
                       help: L("镜像显示器下自动输出全屏原生视频流，锁屏或合盖可继续播放；台前调度扩展桌面可在播放器底栏点外接窗口图标独立播放"),
                       isOn: $s.externalDisplayNativeStream) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Detail(text: L("镜像模式下合盖可播；扩展桌面点播放器外接图标"))
-                    let avail = ext.hasDedicatedExternalCapability ? L("是") : L("否")
-                    let conn = ext.isDedicatedExternalActive ? L("已连接") : L("未连接")
-                    let res = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
-                    Detail(text: Lf("外接状态：配件可用(%@) · 副屏直出(%@) · 分辨率(%@) · 屏幕数(%@)",
-                                    avail, conn, res, "\(ext.screenCount)"))
+                    Detail(text: L("单场景原生 AVKit 直出，镜像模式下将外接画面移交系统接管以测试锁屏/合盖播放（外接时自动停用弹幕与增强处理）"))
+                    let resText = ext.externalScreenResolution.isEmpty ? "-" : ext.externalScreenResolution
+                    Detail(text: Lf("外接状态：原生接管(%@) · 硬件信号(%@) · 镜像(%@) · 屏幕(%@)",
+                                    ext.isExternalDirectActive ? L("已接管") : (ext.isHandshakingExternal ? L("协商中") : L("否")),
+                                    ext.hasExternalDisplayHardwareSignal ? L("是") : L("否"),
+                                    ext.isExternalScreenMirrored ? L("是") : L("否"),
+                                    "\(ext.screenCount) · \(resText)"))
                     let outName = audio.currentOutputName.isEmpty ? "-" : audio.currentOutputName
                     Detail(text: Lf("当前音频：%@", outName))
                 }
@@ -550,7 +551,7 @@ private struct ExternalDisplaySection: View {
                       isOn: $s.autoPiP)
             displayAudioRoutingBlock
         }
-        .onChange(of: s.externalDisplayNativeStream) { _, _ in ExternalDisplayManager.shared.applySettingToAllPlayers() }
+        .onChange(of: s.externalDisplayNativeStream) { _, on in ExternalDisplayManager.shared.send(.nativeStreamSettingChanged(on)) }
         .onChange(of: s.autoPiP) { _, _ in PiPManager.shared.updateAutoPiP() }
     }
 
@@ -940,6 +941,7 @@ private struct AccountSection: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject private var s = AppSettings.shared
     @ObservedObject private var feed = AppFeedAuth.shared
+    @ObservedObject private var feedIntel = FeedIntelligenceStore.shared
     @State private var authorizing = false
     var body: some View {
         SettingsGroup(section: .account) {
@@ -990,6 +992,23 @@ private struct AccountSection: View {
                 .padding(.vertical, 10)
                 .rowDivider()
             }
+            ToggleRow(icon: "sparkles.rectangle.stack",
+                      title: L("推荐流智能去重与降噪"),
+                      help: L("自动过滤已看完、短看即退及多次划过未点的视频，并在首页右键或长按提供「不感兴趣」反馈"),
+                      isOn: $s.smartFeedFilter) {
+                Detail(text: feedIntel.summaryText)
+            }
+            .onChange(of: s.smartFeedFilter) { _, _ in reloadHome() }
+            HStack(spacing: 8) {
+                Spacer()
+                PillButton(title: L("重置过滤记录")) {
+                    feedIntel.resetFilters()
+                    app.notify(L("已重置推荐过滤记录"))
+                    reloadHome()
+                }
+            }
+            .padding(.vertical, 10)
+            .rowDivider()
         }
         .sheet(isPresented: $authorizing) {
             LoginView(kind: .appFeed) { ok in

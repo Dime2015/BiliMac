@@ -757,3 +757,18 @@
 "外接状态：配件可用(%@) · 副屏直出(%@) · 系统直出(%@) · 分辨率(%@) · 屏幕数(%@)" = "External status: accessory(%@) · stream(%@) · system(%@) · resolution(%@) · screens(%@)";
 "已接管" = "Active";
 "未接管" = "Idle";
+"原生外接直出 · 可锁屏/合盖" = "Native External Playback · Lock Ready";
+"外接直出 · 支持合盖" = "Direct Output · Lid-Closed Ready";
+"AVKit 直出 · ext=%@ · screens=%@ · mirror=%@ · hw=%@" = "AVKit External · ext=%@ · screens=%@ · mirror=%@ · hw=%@";
+"单场景原生 AVKit 直出，镜像模式下将外接画面移交系统接管以测试锁屏/合盖播放（外接时自动停用弹幕与增强处理）" = "Single-scene native AVKit external playback hands video to the system in Mirror mode for lock/closed-lid testing (disables external danmaku and FX)";
+"外接状态：原生接管(%@) · 硬件信号(%@) · 镜像(%@) · 屏幕数(%@)" = "External status: native(%@) · hw(%@) · mirror(%@) · screens(%@)";
+
+"AirPlay 音频" = "AirPlay Audio";
+"正在同步 %@ 音量…" = "Syncing %@ volume…";
+"显示器固定音量 · 软件调节" = "Fixed Display Volume · Software Gain";
+"正在切换至外接显示器…" = "Switching to external display…";
+"协商中" = "Handshaking";
+"外接状态：原生接管(%@) · 硬件信号(%@) · 镜像(%@) · 屏幕(%@)" = "External status: native(%@) · hw(%@) · mirror(%@) · screen(%@)";
+"松手缩到底栏" = "Release to minimize";
+"松手退出全屏" = "Release to exit full screen";
+"松手浏览其他视频" = "Release to browse videos";

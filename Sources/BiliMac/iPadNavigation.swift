@@ -20,25 +20,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Drives interactive whole-page swipe-down minimize on iPadOS so the detail page glides directly into the bottom bar.
-@MainActor
-final class DetailDragCoordinator: ObservableObject {
-    static let shared = DetailDragCoordinator()
-    @Published var dragOffset: CGFloat = 0
-    @Published var isDragging: Bool = false
-    @Published var isDismissing: Bool = false
-
-    func progress(for height: CGFloat) -> CGFloat {
-        min(max(dragOffset / max(height * 0.42, 240), 0), 1)
-    }
-
-    func reset() {
-        dragOffset = 0
-        isDragging = false
-        isDismissing = false
-    }
-}
-
 /// Weak reference to an anchor UIView so frame queries only happen at open/close (zero per-frame scroll work).
 @MainActor
 final class HeroAnchorRef {
@@ -691,8 +672,8 @@ struct iPadMiniPlayerPill: View {
 
     private func openPlayer() {
         Haptics.impact(.light)
-        if extDisplay.isDedicatedExternalActive {
-            extDisplay.showCinemaRemote = true
+        if extDisplay.isExternalDirectActive {
+            extDisplay.send(.userRequestedCinemaRemote)
         } else {
             app.expandNowPlaying()
         }
@@ -703,7 +684,7 @@ struct iPadMiniPlayerPill: View {
             // Single-intent tap area: opens player / cinema remote (owner text is strictly non-interactive).
             Button { openPlayer() } label: {
                 HStack(spacing: 10) {
-                    if extDisplay.isDedicatedExternalActive {
+                    if extDisplay.isExternalDirectActive {
                         ZStack {
                             Color.black
                             RemoteImage(url: thumbnail(app.nowCard?.cover, width: 240), contentMode: .fill)
@@ -981,7 +962,7 @@ struct MyHubPage: View {
     }
 
     private var quickSettingsSection: some View {
-        let extSub = extDisplay.isDedicatedExternalActive ? L("已连接外接屏") : L("合盖仍可继续播放")
+        let extSub = extDisplay.isExternalDirectActive ? L("已连接外接屏") : L("合盖仍可继续播放")
         let profileCount = settings.displayAudioProfiles.count
         let routeDetail = profileCount > 0 ? Lf("%@ 条规则", "\(profileCount)") : L("未配置")
 

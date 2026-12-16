@@ -242,6 +242,9 @@ extension AppModel {
         go(.home)
         try? await Task.sleep(for: .seconds(1))
         if want("scroll") || parts.contains("scrollplaying"), let sv = Self.visibleScrollView(in: root) {
+            if let path = ProcessInfo.processInfo.environment["BILIMAC_BENCH_SHOT"] {
+                Self.snapshot(root, to: path)
+            }
             log("bench scroll starting")
             for (dir, label) in [(1.0, "scroll down"), (-1.0, "scroll up")] {
                 meter.begin(root)

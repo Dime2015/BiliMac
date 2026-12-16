@@ -477,11 +477,14 @@ struct DanmakuOverlay: View {
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
     @ObservedObject private var settings = AppSettings.shared
+    #if os(iOS)
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
+    #endif
     @State private var maskOwnerID = UUID()
 
     private var avoiding: Bool {
         #if os(iOS)
-        let extBlocked = controller.isExternalPlaybackActive
+        let extBlocked = controller.isExternalPlaybackActive || extDisplay.shouldSuppressLocalFXAndDanmaku
         #else
         let extBlocked = false
         #endif

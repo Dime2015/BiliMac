@@ -1,5 +1,8 @@
 import Combine
 import SwiftUI
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 
 @MainActor
 final class DetailModel: ObservableObject {
@@ -70,7 +73,7 @@ final class DetailModel: ObservableObject {
             if closed { return }
             detail = d
             actions.detail = d
-            AppModel.shared.noteWatched(d)
+            AppModel.shared.stageRelated(d)
             Task { self.ownerSpace = try? await BiliAPI.shared.space(mid: d.ownerMid) }
             if card.cover == nil, let t = await TintCache.shared.tint(for: d.cover) { tint = t }
             if adopted, player.phase != .idle, player.episode == episode {
@@ -121,10 +124,11 @@ struct VideoScreen: View {
     #if os(iOS)
     @ObservedObject private var detailDrag = DetailDragCoordinator.shared
     @ObservedObject private var hero = HeroTransitionCoordinator.shared
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
     @State private var playerHeroAnchor = HeroAnchorRef()
     @State private var selectedTab: DetailTab = .overview
     @State private var pageHeight: CGFloat = 744
-    @State private var crossedDismissDetent = false
+    @State private var playerFrameInPage: CGRect = .zero
     private enum DetailTab { case overview, comments, episodes }
     #endif
 
@@ -136,7 +140,14 @@ struct VideoScreen: View {
             let wide = g.size.width >= 880
             let dragActive = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
             let p = detailDrag.progress(for: g.size.height)
-            Group {
+            let isCurrentVideoRoute: Bool = {
+                if case .video(let c) = app.route { return c.bvid == model.card.bvid }
+                return false
+            }()
+            VStack(spacing: 0) {
+                TopPullGrabberBar(dragOffset: detailDrag.dragOffset, isDarkSurface: !wide)
+                    .background(wide ? Theme.panel : Color.black)
+
                 if wide {
                     let leftW = floor(g.size.width * 0.64)
                     HStack(spacing: 0) {
@@ -144,18 +155,18 @@ struct VideoScreen: View {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 16) {
                                     iPadDetailPlayer(rounded: true, containerHeight: g.size.height)
-                                        .frame(maxWidth: max(280, (g.size.height - 160) * 16 / 9))
+                                        .frame(maxWidth: max(280, (g.size.height - 180) * 16 / 9))
                                     detailMainBody(compact: false, includeHotCommentPreview: false, includeRelatedGrid: false)
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.top, 12)
+                                .padding(.top, 10)
                                 .padding(.bottom, 28)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .frame(width: leftW, height: g.size.height)
+                        .frame(width: leftW, height: max(0, g.size.height - 22))
 
-                        Rectangle().fill(Theme.line.opacity(0.22)).frame(width: 1, height: g.size.height)
+                        Rectangle().fill(Theme.line.opacity(0.22)).frame(width: 1, height: max(0, g.size.height - 22))
 
                         VStack(spacing: 0) {
                             detailTabBar(portrait: false)
@@ -173,10 +184,10 @@ struct VideoScreen: View {
                                 }
                             }
                         }
-                        .frame(width: max(0, g.size.width - leftW - 1), height: g.size.height)
+                        .frame(width: max(0, g.size.width - leftW - 1), height: max(0, g.size.height - 22))
                         .background(Theme.panel)
                     }
-                    .frame(width: g.size.width, height: g.size.height)
+                    .frame(width: g.size.width, height: max(0, g.size.height - 22))
                 } else {
                     VStack(spacing: 0) {
                         iPadDetailPlayer(rounded: false, containerHeight: g.size.height)
@@ -204,16 +215,34 @@ struct VideoScreen: View {
                             }
                         }
                     }
-                    .frame(width: g.size.width, height: g.size.height)
+                    .frame(width: g.size.width, height: max(0, g.size.height - 22))
                 }
             }
+            .coordinateSpace(name: "video-screen-space")
             .frame(width: g.size.width, height: g.size.height)
+            .overlay(alignment: .top) {
+                TopPullHintPill(text: L("松手缩到底栏"), isVisible: detailDrag.isDragging, crossed: detailDrag.crossedDetent)
+            }
             .clipShape(RoundedRectangle(cornerRadius: dragActive ? max(12, p * 28) : 0, style: .continuous))
             .scaleEffect(detailDrag.isDismissing ? 0.72 : (1 - p * 0.14), anchor: .bottom)
             .offset(y: detailDrag.dragOffset)
             .opacity((hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1) * (detailDrag.isDismissing ? 0 : Double(1 - p * 0.15)))
             .shadow(color: .black.opacity(dragActive ? 0.45 : 0), radius: 28, y: 12)
             .allowsHitTesting(!detailDrag.isDismissing && !(hero.active?.bvid == model.card.bvid && hero.phase == .closing))
+            .background {
+                TopPullGestureInstaller(
+                    contextKind: .detailPage,
+                    enabled: isCurrentVideoRoute
+                        && !app.immersive
+                        && !extDisplay.isCinemaRemoteVisible
+                        && !extDisplay.isZeroBrightnessDimActive
+                        && !app.showLogin
+                        && !detailDrag.isDismissing,
+                    playerRectInAnchor: playerFrameInPage,
+                    onDrag: { dy in detailDrag.updateDrag(dy) },
+                    onEnd: { dy, vy in handleMinimizeEnd(dy: dy, vy: vy, height: g.size.height) }
+                )
+            }
             .onChange(of: g.size.height, initial: true) { _, h in
                 if h > 0 { pageHeight = h }
             }
@@ -253,7 +282,6 @@ struct VideoScreen: View {
                                     PlayerSurface(controller: model.player, chrome: .full, mode: .normal,
                                                   onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
                                                   onDoubleClick: { app.playerDoubleClick() }, topLeading: AnyView(backBar),
-                                                  onMinimize: { app.leaveVideos() },
                                                   fitVideo: outside)
                                         .matchedPlayer(playerNS)
                                 }
@@ -317,26 +345,13 @@ struct VideoScreen: View {
                 PlayerSurface(controller: model.player, chrome: .full, mode: .normal,
                               onAppFull: { app.toggleAppFull() }, onScreenFull: { app.toggleScreenFull() },
                               onDoubleClick: { app.playerDoubleClick() }, topLeading: AnyView(backBar(containerHeight: containerHeight)),
-                              onMinimize: { commitMinimize(height: containerHeight) },
-                              onMinimizeDrag: { dy in
-                                  guard !detailDrag.isDismissing else { return }
-                                  detailDrag.isDragging = true
-                                  detailDrag.dragOffset = dy
-                                  if dy >= 96 && !crossedDismissDetent {
-                                      crossedDismissDetent = true
-                                      Haptics.impact(.light)
-                                  } else if dy < 80 && crossedDismissDetent {
-                                      crossedDismissDetent = false
-                                  }
-                              },
-                              onMinimizeEnd: { dy, vy in
-                                  crossedDismissDetent = false
-                                  handleMinimizeEnd(dy: dy, vy: vy, height: containerHeight)
-                              },
                               fitVideo: false)
                     .matchedPlayer(playerNS)
                     .aspectRatio(16 / 9, contentMode: .fit)
             }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-screen-space")) } action: { rect in
+            playerFrameInPage = rect
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .background(
@@ -361,13 +376,11 @@ struct VideoScreen: View {
     }
 
     private func handleMinimizeEnd(dy: CGFloat, vy: CGFloat, height: CGFloat) {
-        let shouldDismiss = dy >= 96 || vy >= 650
-        if shouldDismiss {
+        if TopPullArbitration.shouldCommit(dy: Double(dy), vy: Double(vy)) {
             commitMinimize(height: height)
         } else {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-                detailDrag.dragOffset = 0
-                detailDrag.isDragging = false
+                detailDrag.reset()
             }
         }
     }
@@ -732,18 +745,14 @@ private struct VideoInfo: View {
             RoundOutlineButton(icon: "text.badge.plus", label: L("稍后再看")) { actions.watchLater() }
             #if os(iOS)
             if showCastPill {
-                if extDisplay.hasDedicatedExternalCapability {
+                if extDisplay.hasPhysicalExternalScreen || extDisplay.isExternalDirectActive || extDisplay.hasExternalDisplayHardwareSignal {
                     PillButton(
-                        title: extDisplay.isDedicatedExternalActive ? L("外接中") : L("投屏"),
+                        title: extDisplay.isExternalDirectActive ? L("外接中") : L("投屏"),
                         icon: "tv.and.mediabox",
-                        filled: extDisplay.isDedicatedExternalActive
+                        filled: extDisplay.isExternalDirectActive
                     ) {
-                        extDisplay.externalOutputPausedByUser = false
-                        extDisplay.syncExternalSceneVisibility()
-                        extDisplay.applySettingToAllPlayers()
-                        if extDisplay.isDedicatedExternalActive {
-                            extDisplay.showCinemaRemote = true
-                        }
+                        extDisplay.send(.userResumedExternalOutput)
+                        extDisplay.send(.userRequestedCinemaRemote)
                     }
                 } else {
                     PillLabel(title: L("投屏"), icon: "tv.and.mediabox", active: extDisplay.isExternalPlaybackActive)

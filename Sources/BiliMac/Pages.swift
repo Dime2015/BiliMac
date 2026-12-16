@@ -17,6 +17,27 @@ struct HomePage: View {
     var body: some View {
         let list = app.list(for: app.homeTab.key)
         MainPanel {
+            #if os(macOS)
+            MacFeedScrollView(list: list, ranked: app.homeTab == .ranking, isHomeRecommend: app.homeTab == .recommend, pagePadH: pagePadH, topPad: 4, bottomPad: 28, headerSpacing: 12, headerKey: AnyHashable("\(app.homeTab.rawValue)|\(app.account.loggedIn)|\(app.greeting)")) {
+                VStack(alignment: .leading, spacing: 22) {
+                    SlidingChips(options: HomeTab.allCases.map { ($0, L($0.rawValue)) }, selection: $app.homeTab)
+                    Text(app.greeting).font(.system(size: 30, weight: .black))
+                    RegionTags()
+                    if app.account.loggedIn {
+                        ContinueGrid(list: app.list(for: "history"))
+                    }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(sectionTitle).font(.system(size: 22, weight: .bold))
+                        Spacer()
+                        Button(app.homeTab == .recommend ? L("换一换") : L("刷新")) { Task { await list.reload() } }
+                            .buttonStyle(.pressable)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(Theme.text2)
+                    }
+                }
+            }
+            .id(app.homeTab)
+            #else
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     SlidingChips(options: HomeTab.allCases.map { ($0, L($0.rawValue)) }, selection: $app.homeTab)
@@ -35,7 +56,7 @@ struct HomePage: View {
                                 .foregroundStyle(Theme.text2)
                         }
                         .padding(.horizontal, Platform.isIOS ? 0 : 10)
-                        ShelfGrid(list: list, ranked: app.homeTab == .ranking)
+                        ShelfGrid(list: list, ranked: app.homeTab == .ranking, isHomeRecommend: app.homeTab == .recommend)
                     }
                     .padding(.horizontal, Platform.isIOS ? 0 : -10)
                 }
@@ -45,6 +66,7 @@ struct HomePage: View {
             }
             .refreshable { await list.reload() }
             .id(app.homeTab)
+            #endif
         }
     }
 
@@ -61,11 +83,12 @@ private struct ContinueGrid: View {
     /// Not observed: grids should redraw only when their own list changes, not on every app-state change.
     private var app: AppModel { AppModel.shared }
     @ObservedObject var list: PagedList
+    @ObservedObject private var feedIntel = FeedIntelligenceStore.shared
     #if os(iOS)
     @Environment(\.iPadLayoutTier) private var tier
     #endif
     var body: some View {
-        let items = Array(list.items.filter { ($0.progress ?? 0) > 0 }.prefix(6))
+        let items = Array(list.items.filter { ($0.progress ?? 0) > 0 && !feedIntel.isCompletedCard($0) }.prefix(6))
         #if os(iOS)
         let colCount = tier == .landscape ? 3 : (tier == .narrow ? 1 : 2)
         let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: colCount)
@@ -111,6 +134,7 @@ private struct HeroQuickTileButton: View {
 struct ShelfGrid: View {
     let list: PagedList
     var ranked = false
+    var isHomeRecommend = false
     var emptyText = L("这里还没有内容")
     var removeAction: ((VideoCard) -> Void)? = nil
     #if os(iOS)
@@ -125,7 +149,7 @@ struct ShelfGrid: View {
         #else
         let cols = 3
         #endif
-        ShelfGridContent(list: list, ranked: ranked, emptyText: emptyText, removeAction: removeAction, iOSColumns: cols).equatable()
+        ShelfGridContent(list: list, ranked: ranked, isHomeRecommend: isHomeRecommend, emptyText: emptyText, removeAction: removeAction, iOSColumns: cols).equatable()
     }
 }
 
@@ -134,13 +158,14 @@ private struct ShelfGridContent: View, Equatable {
     private var app: AppModel { AppModel.shared }
     @ObservedObject var list: PagedList
     let ranked: Bool
+    let isHomeRecommend: Bool
     let emptyText: String
     let removeAction: ((VideoCard) -> Void)?
     let iOSColumns: Int
 
     /// The remove action is always the same call for a given page, so only whether there is one matters.
     static func == (a: Self, b: Self) -> Bool {
-        a.list === b.list && a.ranked == b.ranked && a.emptyText == b.emptyText
+        a.list === b.list && a.ranked == b.ranked && a.isHomeRecommend == b.isHomeRecommend && a.emptyText == b.emptyText
             && (a.removeAction == nil) == (b.removeAction == nil)
             && a.iOSColumns == b.iOSColumns
     }
@@ -151,9 +176,10 @@ private struct ShelfGridContent: View, Equatable {
             let gap: CGFloat = iOSColumns >= 3 ? 18 : 16
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: iOSColumns), alignment: .leading, spacing: 20) {
                 ForEach(Array(list.items.enumerated()), id: \.element.id) { i, card in
-                    ShelfCard(card: card, rank: ranked ? i + 1 : nil, removeAction: removeAction)
+                    ShelfCard(card: card, rank: ranked ? i + 1 : nil, removeAction: removeAction, showDislike: isHomeRecommend)
                         .entrance(i, id: card.id, list: list)
-                        .contextMenu { CardMenu(card: card, removeAction: removeAction) }
+                        .contextMenu { CardMenu(card: card, removeAction: removeAction, showDislike: isHomeRecommend) }
+                        .modifier(FeedExposureDwellModifier(bvid: card.bvid, enabled: isHomeRecommend))
                         .onAppear { if i >= list.items.count - 8 { Task { await list.loadMore() } } }
                 }
             }
@@ -165,7 +191,8 @@ private struct ShelfGridContent: View, Equatable {
                     }
                     .buttonStyle(.pressableCard)
                     .entrance(i, id: card.id, list: list)
-                    .contextMenu { CardMenu(card: card, removeAction: removeAction) }
+                    .contextMenu { CardMenu(card: card, removeAction: removeAction, showDislike: isHomeRecommend) }
+                    .modifier(FeedExposureDwellModifier(bvid: card.bvid, enabled: isHomeRecommend))
                     .onAppear { if i >= list.items.count - 8 { Task { await list.loadMore() } } }
                 }
             }
@@ -187,6 +214,23 @@ private struct ShelfGridContent: View, Equatable {
             .padding(.vertical, 20)
         }
         .task { if list.isEmptyAndIdle { await list.loadMore() } }
+    }
+}
+
+private struct FeedExposureDwellModifier: ViewModifier {
+    let bvid: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.task(id: bvid) {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                FeedIntelligenceStore.shared.recordExposure(bvid: bvid)
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -218,6 +262,15 @@ struct ListPage: View {
     var body: some View {
         let list = app.list(for: key)
         MainPanel(tint: tint) {
+            #if os(macOS)
+            MacFeedScrollView(list: list, emptyText: emptyText, removeAction: removeAction, pagePadH: pagePadH, topPad: 0, bottomPad: 28, headerSpacing: 18, headerKey: AnyHashable("\(key)|\(kicker)|\(title)|\(subtitle ?? "")|\(accessory != nil)")) {
+                VStack(alignment: .leading, spacing: 18) {
+                    PageHeader(kicker: kicker, title: title, subtitle: subtitle, list: list)
+                    if let accessory { accessory }
+                }
+            }
+            .id(key)
+            #else
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     PageHeader(kicker: kicker, title: title, subtitle: subtitle, list: list)
@@ -230,6 +283,7 @@ struct ListPage: View {
             }
             .refreshable { await list.reload() }
             .id(key)
+            #endif
         }
     }
 }
@@ -286,6 +340,20 @@ struct FavoritesPage: View {
         if let id = folderID, let folder = app.favFolders.first(where: { $0.id == id }) ?? app.favFolders.first {
             let list = app.list(for: "fav:\(folder.id)")
             MainPanel(tint: Theme.tint(hex: 0x3D2A5C, light: 0xE6DDF3)) {
+                #if os(macOS)
+                MacFeedScrollView(list: list, emptyText: L("收藏夹是空的"), pagePadH: pagePadH, topPad: 0, bottomPad: 28, headerSpacing: 18, headerKey: AnyHashable("\(folder.id)|\(folder.title)|\(folder.count)|\(app.favFolders.map(\.id))")) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        PageHeader(kicker: L("收藏夹"), title: folder.title, subtitle: Lf("共 %@ 个视频", "\(folder.count)"), list: list)
+                        if app.favFolders.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SlidingChips(options: app.favFolders.map { ($0.id, $0.title) },
+                                             selection: Binding(get: { folder.id }, set: { app.go(.favorites($0)) }), style: .white)
+                            }
+                        }
+                    }
+                }
+                .id(folder.id)
+                #else
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         PageHeader(kicker: L("收藏夹"), title: folder.title, subtitle: Lf("共 %@ 个视频", "\(folder.count)"), list: list)
@@ -302,6 +370,7 @@ struct FavoritesPage: View {
                 }
                 .refreshable { await list.reload() }
                 .id(folder.id)
+                #endif
             }
         } else {
             MainPanel { LoginPromptView(what: L("收藏夹")) }

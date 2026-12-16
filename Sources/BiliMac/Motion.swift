@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -140,8 +141,9 @@ struct SlidingChips<Value: Hashable>: View {
 /// When the user last scrolled (wheel, trackpad or momentum), set by `InputRouter`.
 @MainActor
 enum ScrollActivity {
-    static var last = Date.distantPast
-    static var active: Bool { Date().timeIntervalSince(last) < 0.15 }
+    static var last: CFTimeInterval = 0
+    static var active: Bool { CACurrentMediaTime() - last < 0.15 }
+    static func mark() { last = CACurrentMediaTime() }
 }
 
 /// Hover lift for grid cards. While a list is scrolling, cards passing under a still pointer don't lift:

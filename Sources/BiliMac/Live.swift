@@ -338,9 +338,6 @@ final class LiveController: ObservableObject {
         return (r.start + r.duration - item.currentTime()).seconds
     }
     private var rateObs: NSKeyValueObservation?
-    #if os(iOS)
-    private var extObs: NSKeyValueObservation?
-    #endif
 
     init(roomId: Int) {
         self.roomId = roomId
@@ -348,14 +345,6 @@ final class LiveController: ObservableObject {
         #if os(iOS)
         ExternalDisplayManager.shared.configure(player: player)
         isExternalPlaybackActive = player.isExternalPlaybackActive
-        extObs = player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] p, _ in
-            let active = p.isExternalPlaybackActive
-            Task { @MainActor in
-                self?.isExternalPlaybackActive = active
-                ExternalDisplayManager.shared.syncExternalPlaybackState(from: p)
-                KeepAwake.shared.settingChanged()
-            }
-        }
         #endif
         rateObs = player.observe(\.timeControlStatus) { [weak self] p, _ in
             let on = p.timeControlStatus == .playing
@@ -366,7 +355,7 @@ final class LiveController: ObservableObject {
                 KeepAwake.shared.set(self, playing: active)
                 #if os(iOS)
                 if on {
-                    ExternalDisplayManager.shared.activeLive = self
+                    AppModel.shared.setActiveLive(self, userInitiated: false)
                     AudioSessionManager.shared.configureAndActivate()
                 }
                 self.syncNowPlaying()
@@ -374,6 +363,15 @@ final class LiveController: ObservableObject {
             }
         }
     }
+
+    #if os(iOS)
+    func setExternalPlaybackActive(_ on: Bool) {
+        if isExternalPlaybackActive != on {
+            isExternalPlaybackActive = on
+        }
+        KeepAwake.shared.settingChanged()
+    }
+    #endif
 
     deinit { KeepAwake.shared.set(ObjectIdentifier(self), playing: false) }
 
@@ -434,10 +432,7 @@ final class LiveController: ObservableObject {
         player.replaceCurrentItem(with: item)
         #if os(iOS)
         AudioSessionManager.shared.configureAndActivate()
-        ExternalDisplayManager.shared.activeLive = self
-        if ExternalDisplayManager.shared.isDedicatedExternalActive {
-            ExternalDisplayManager.shared.showCinemaRemote = true
-        }
+        AppModel.shared.setActiveLive(self, userInitiated: true)
         #endif
         player.play()
         #if os(iOS)
@@ -486,10 +481,7 @@ final class LiveController: ObservableObject {
     func playFromRemote() {
         #if os(iOS)
         AudioSessionManager.shared.configureAndActivate()
-        ExternalDisplayManager.shared.activeLive = self
-        if ExternalDisplayManager.shared.isDedicatedExternalActive {
-            ExternalDisplayManager.shared.showCinemaRemote = true
-        }
+        AppModel.shared.setActiveLive(self, userInitiated: false)
         #endif
         // Back to the live edge, not where it stopped.
         if let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end { player.seek(to: end) }
@@ -553,8 +545,8 @@ final class LiveController: ObservableObject {
         player.replaceCurrentItem(with: nil)
         KeepAwake.shared.set(self, playing: false)
         #if os(iOS)
-        if ExternalDisplayManager.shared.activeLive === self {
-            ExternalDisplayManager.shared.activeLive = nil
+        if AppModel.shared.activeLive === self {
+            AppModel.shared.setActiveLive(nil, userInitiated: false)
         }
         NowPlayingManager.shared.clear()
         #endif
@@ -725,19 +717,16 @@ struct LivePage: View {
         return ZStack {
             Color.black
             #if os(iOS)
-            let externalActive = live.isExternalPlaybackActive || extDisplay.isDedicatedExternalActive
-            if externalActive {
-                Color.black
-            } else {
-                VideoLayer(player: live.player, enablesPiP: true)
-            }
-            if settings.danmakuOn && !extDisplay.isDedicatedExternalActive {
+            let externalActive = live.isExternalPlaybackActive || extDisplay.isExternalDirectActive
+            VideoLayer(player: live.player, enablesPiP: true)
+            if settings.danmakuOn && !externalActive && !extDisplay.shouldSuppressLocalFXAndDanmaku {
                 LiveDanmakuCanvas(layer: live.danmakuLayer)
             }
             PictureClickLayer(onDoubleClick: { fullScreen.toggle() }) {
                 toggleControlsIOS()
             }
             if externalActive {
+                Color.black
                 ExternalPlaybackOverlay(qualityText: live.qualityLabel)
             }
             #else
@@ -817,27 +806,11 @@ struct LivePage: View {
                 .help(L("弹幕 D"))
                 #if os(iOS)
                 Button {
-                    if extDisplay.hasDedicatedExternalCapability {
-                        if extDisplay.externalOutputPausedByUser {
-                            extDisplay.externalOutputPausedByUser = false
-                            extDisplay.syncExternalSceneVisibility()
-                            extDisplay.applySettingToAllPlayers()
-                            if extDisplay.isDedicatedExternalActive {
-                                extDisplay.showCinemaRemote = true
-                            }
-                        } else if extDisplay.isDedicatedExternalActive {
-                            extDisplay.showCinemaRemote = true
-                        } else {
-                            extDisplay.externalOutputPausedByUser = false
-                            extDisplay.syncExternalSceneVisibility()
-                            extDisplay.applySettingToAllPlayers()
-                        }
-                    } else {
-                        openWindow(id: "external-player")
-                    }
+                    extDisplay.send(.userResumedExternalOutput)
+                    extDisplay.send(.userRequestedCinemaRemote)
                 } label: {
                     Image(systemName: "tv.and.mediabox").font(.system(size: 15))
-                        .foregroundStyle(extDisplay.isDedicatedExternalActive ? Theme.pink : .white)
+                        .foregroundStyle(extDisplay.isExternalDirectActive ? Theme.pink : .white)
                         .touchHitTarget(44)
                 }
                 .buttonStyle(.pressable)

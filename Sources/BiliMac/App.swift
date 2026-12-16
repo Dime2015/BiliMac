@@ -22,7 +22,6 @@ struct BiliMacApp: App {
                 .tint(Theme.pink)
                 .task { await app.start() }
                 #if os(iOS)
-                .modifier(ExternalDisplayAccessoryModifier())
                 .preferredColorScheme(settings.appearance.colorScheme)
                 .statusBarHidden(app.immersive)
                 .persistentSystemOverlays(app.immersive ? .hidden : .automatic)
@@ -83,13 +82,6 @@ struct BiliMacApp: App {
                 #endif
             }
         }
-        #if os(iOS)
-        WindowGroup(L("外接播放"), id: "external-player") {
-            ExternalPlayerWindowView()
-                .environmentObject(app)
-                .preferredColorScheme(.dark)
-        }
-        #endif
     }
 }
 
@@ -99,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try HLSProxy.shared.start() } catch { log("proxy start failed: \(error)") }
         cleanStaleTempMediaFiles()
         NSApp.setActivationPolicy(.regular)
+        onMainThread { PlatformImage.refreshDisplayColorSpace() }
         onMainThread { AppSettings.shared.appearance.apply() }
         if !Env.benchQuiet { NSApp.activate(ignoringOtherApps: true) }
         onMainThread { InputRouter.shared.install() }

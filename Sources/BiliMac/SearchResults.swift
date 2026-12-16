@@ -90,14 +90,15 @@ struct SearchUser: Identifiable, Hashable {
 
     static func parse(_ j: JSON) -> SearchUser? {
         guard let mid = j.int("mid") else { return nil }
+        let faceURL = imageURL(j.str("upic"))
         let recent: [VideoCard] = j.arr("res").compactMap { v in
             guard let bvid = v.str("bvid"), !bvid.isEmpty else { return nil }
             return VideoCard(bvid: bvid, aid: v.int("aid"), title: plainTitle(v.str("title") ?? ""), cover: imageURL(v.str("pic")),
-                             owner: j.str("uname") ?? "", ownerMid: mid, views: v.int("play") ?? Int(v.str("play") ?? ""),
+                             owner: j.str("uname") ?? "", ownerMid: mid, ownerFace: faceURL, views: v.int("play") ?? Int(v.str("play") ?? ""),
                              danmaku: v.int("dm"), duration: parseDurationText(v.str("duration")),
                              pubdate: v.int("pubdate").map { Date(timeIntervalSince1970: TimeInterval($0)) })
         }
-        return SearchUser(mid: mid, name: plainTitle(j.str("uname") ?? ""), face: imageURL(j.str("upic")), sign: j.str("usign") ?? "",
+        return SearchUser(mid: mid, name: plainTitle(j.str("uname") ?? ""), face: faceURL, sign: j.str("usign") ?? "",
                           fans: j.int("fans") ?? 0, videos: j.int("videos") ?? 0, level: j.int("level") ?? 0,
                           official: j.obj("official_verify")?.str("desc") ?? "",
                           liveRoom: (j.int("is_live") ?? 0) == 1 ? j.int("room_id") : nil, recent: recent)
@@ -208,7 +209,8 @@ extension BiliAPI {
         let d = try await signedGet("https://api.bilibili.com/x/web-interface/wbi/search/type", [
             "search_type": "video", "keyword": keyword, "page": "\(page)", "order": order.rawValue, "duration": "\(duration.rawValue)",
         ])
-        return (d.arr("result").compactMap(VideoCard.archive), d.int("numPages") ?? 1)
+        let items = await enrichFaces(d.arr("result").compactMap(VideoCard.archive))
+        return (items, d.int("numPages") ?? 1)
     }
 
     /// One page of another kind's results, still as JSON rows (each tab parses its own).
@@ -346,6 +348,66 @@ struct SearchPage: View {
 
     var body: some View {
         MainPanel(tint: Theme.tint(hex: 0x2B3D4F, light: 0xDCE8F2)) {
+            #if os(macOS)
+            if model.kind == .all || model.kind == .video {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        SearchTabs(model: model)
+                        HStack(spacing: 10) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SlidingChips(options: SearchOrder.allCases.map { ($0, $0.label) }, selection: $model.order, style: .white)
+                            }
+                            Dropdown(options: SearchDuration.allCases.map { ($0, $0.label) }, selection: $model.duration)
+                                .fixedSize()
+                        }
+                    }
+                    .padding(.horizontal, pagePadH)
+                    .padding(.bottom, 8)
+
+                    MacFeedScrollView(list: app.list(for: model.videoKey), emptyText: L("没有找到相关视频"), pagePadH: pagePadH, topPad: 10, bottomPad: 28, headerSpacing: 18, headerKey: AnyHashable("\(model.kind.rawValue)|\(model.user?.mid ?? 0)|\(model.userFollowing.map { $0 ? 1 : 0 } ?? -1)|\(model.rooms.count)")) {
+                        if model.kind == .all {
+                            VStack(alignment: .leading, spacing: 18) {
+                                if let u = model.user { UserHero(user: u, following: model.userFollowing) { model.toggleFollow() } }
+                                if !model.rooms.isEmpty {
+                                    SectionHeader(title: L("直播"), action: L("查看全部直播")) { model.select(.live) }
+                                    LiveGrid(rooms: Array(model.rooms.prefix(4)))
+                                }
+                            }
+                        }
+                    }
+                    .id(model.videoKey)
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        SearchTabs(model: model)
+                        switch model.kind {
+                        case .all, .video:
+                            EmptyView()
+                        case .live:
+                            sortChips(.live)
+                            LiveGrid(rooms: model.rooms)
+                            footer(.live, empty: model.rooms.isEmpty, text: L("没有正在直播的相关直播间"))
+                        case .user:
+                            sortChips(.user)
+                            LazyVStack(spacing: 4) { ForEach(model.users) { UserRow(user: $0) } }
+                            footer(.user, empty: model.users.isEmpty, text: L("没有找到相关用户"))
+                        case .article:
+                            sortChips(.article)
+                            LazyVStack(spacing: 4) { ForEach(model.articles) { ArticleRow(article: $0) } }
+                            footer(.article, empty: model.articles.isEmpty, text: L("没有找到相关专栏"))
+                        case .bangumi, .film:
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], alignment: .leading, spacing: 18) {
+                                ForEach(model.media) { MediaTile(media: $0) }
+                            }
+                            footer(model.kind, empty: model.media.isEmpty, text: L("没有找到相关内容"))
+                        }
+                    }
+                    .padding(.horizontal, pagePadH)
+                    .padding(.bottom, 28)
+                }
+            }
+            #else
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     SearchTabs(model: model)
@@ -390,6 +452,7 @@ struct SearchPage: View {
                 .padding(.horizontal, pagePadH)
                 .padding(.bottom, 28)
             }
+            #endif
         }
         .task { await model.loadOverview() }
     }

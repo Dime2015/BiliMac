@@ -1,5 +1,8 @@
 import CoreImage
 import SwiftUI
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -226,10 +229,13 @@ struct ProgressLine: View {
     let card: VideoCard
     var body: some View {
         if let p = card.progress, let d = card.duration, d > 0, p != 0 {
-            GeometryReader { g in
-                Rectangle().fill(Theme.pink).frame(width: g.size.width * (p < 0 ? 1 : min(1, CGFloat(p) / CGFloat(d))))
-            }
-            .frame(height: 3)
+            let frac = p < 0 ? 1.0 : min(1.0, max(0.0, CGFloat(p) / CGFloat(d)))
+            Rectangle()
+                .fill(Theme.pink)
+                .scaleEffect(x: frac, y: 1, anchor: .leading)
+                .frame(maxWidth: .infinity)
+                .frame(height: 3)
+                .clipped()
         }
     }
 }
@@ -276,11 +282,55 @@ struct OwnerLink: View {
     }
 }
 
+/// Deterministic circular UP主 avatar for video cards (loads CDN thumbnail or renders crisp monogram fallback).
+struct CardOwnerAvatar: View {
+    let url: URL?
+    let name: String
+    var size: CGFloat = 20
+
+    private static let fallbackColors: [UInt32] = [
+        0x5B6EE1, 0x3D8B8B, 0x8F56A3, 0xC86D51, 0x4E8068, 0x9E5A78, 0x4B77A8,
+    ]
+
+    private var fallbackColor: Color {
+        var h = 0
+        for u in name.unicodeScalars { h = h &* 31 &+ Int(u.value) }
+        return Color(hex: Self.fallbackColors[abs(h) % Self.fallbackColors.count])
+    }
+
+    private var initial: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(1)).uppercased()
+    }
+
+    var body: some View {
+        Group {
+            if let url {
+                RemoteImage(url: avatarThumbnail(url, size: Int(size * 2)))
+                    .background(fallbackColor.opacity(0.25))
+            } else {
+                fallbackColor
+                    .overlay {
+                        if !initial.isEmpty {
+                            Text(initial)
+                                .font(.system(size: size * 0.52, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Theme.text.opacity(0.10), lineWidth: 0.5))
+    }
+}
+
 struct ShelfCard: View {
     let card: VideoCard
     /// 排行榜 position, shown before the channel.
     var rank: Int? = nil
     var removeAction: ((VideoCard) -> Void)? = nil
+    var showDislike: Bool = false
     var onOpen: (() -> Void)? = nil
     @State private var hover = false
     #if os(iOS)
@@ -321,7 +371,13 @@ struct ShelfCard: View {
                         .overlay(alignment: .bottom) { ProgressLine(card: card) }
                         .background(HeroAnchorView(ref: heroAnchor))
                         .modifier(HeroSourceMaskModifier(bvid: card.bvid))
-                    Text(highlightedTitle)
+                    Group {
+                        if card.highlights.isEmpty {
+                            Text(card.title)
+                        } else {
+                            Text(highlightedTitle)
+                        }
+                    }
                         .font(.system(size: 15, weight: .bold))
                         .lineLimit(2)
                         .lineSpacing(2)
@@ -338,11 +394,13 @@ struct ShelfCard: View {
                     performOpen()
                 } label: {
                     HStack(spacing: 0) {
-                        if let lead = metaLead { Text(lead + " · ").fixedSize() }
+                        if let rank { Text("No.\(rank) · ").fixedSize() }
                         if !card.owner.isEmpty {
+                            CardOwnerAvatar(url: card.ownerFace, name: card.owner, size: 20)
+                                .padding(.trailing, 6)
                             Text(card.owner).layoutPriority(1)
                         }
-                        if let tail = metaTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
+                        if let tail = styleOneTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
                     }
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.meta)
@@ -353,7 +411,7 @@ struct ShelfCard: View {
                 .buttonStyle(.plain)
 
                 Menu {
-                    CardMenu(card: card, removeAction: removeAction)
+                    CardMenu(card: card, removeAction: removeAction, showDislike: showDislike)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 14, weight: .semibold))
@@ -380,32 +438,42 @@ struct ShelfCard: View {
                 .overlay(alignment: .bottomTrailing) { DurationBadge(seconds: card.duration) }
                 .overlay(alignment: .bottom) { ProgressLine(card: card) }
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.onPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Theme.pink, in: Circle())
-                        .shadow(color: Theme.shadow, radius: 8, y: 4)
-                        .padding(.trailing, 8).padding(.bottom, 26)
-                        .scaleEffect(hover ? 1 : 0.55)
-                        .opacity(hover ? 1 : 0)
-                        .offset(y: hover ? 0 : 6)
+                    if hover {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.onPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.pink, in: Circle())
+                            .shadow(color: Theme.shadow, radius: 8, y: 4)
+                            .padding(.trailing, 8).padding(.bottom, 26)
+                            .transition(.scale(scale: 0.55).combined(with: .opacity).combined(with: .offset(y: 6)))
+                    }
                 }
                 // Shadow only while lifted: always-on shadows on every cover make page switches and scrolling heavy.
-                .shadow(color: Theme.shadow.opacity(hover ? 1 : 0), radius: hover ? 16 : 0, y: hover ? 10 : 0)
+                .shadow(color: hover ? Theme.shadow : .clear, radius: hover ? 16 : 0, y: hover ? 10 : 0)
                 .offset(y: hover ? -3 : 0)
-            Text(highlightedTitle)
+            Group {
+                if card.highlights.isEmpty {
+                    Text(card.title)
+                } else {
+                    Text(highlightedTitle)
+                }
+            }
                 .font(.system(size: 14, weight: .bold))
                 .lineLimit(2)
                 .lineSpacing(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 38, alignment: .topLeading)
                 .foregroundStyle(Theme.text)
-            // reason · channel (a link) · plays · date
+            // [rank · ] avatar · channel (a link) · reason · plays · date
             HStack(spacing: 0) {
-                if let lead = metaLead { Text(lead + " · ").fixedSize() }
+                if let rank { Text("No.\(rank) · ").fixedSize() }
+                if !card.owner.isEmpty {
+                    CardOwnerAvatar(url: card.ownerFace, name: card.owner, size: 18)
+                        .padding(.trailing, 6)
+                }
                 OwnerLink(name: card.owner, mid: card.ownerMid).layoutPriority(1)
-                if let tail = metaTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
+                if let tail = styleOneTail { Text((card.owner.isEmpty ? "" : " · ") + tail).lineLimit(1) }
             }
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.meta)
@@ -432,13 +500,9 @@ struct ShelfCard: View {
         return a
     }
 
-    private var metaLead: String? {
-        if let rank { return "No.\(rank)" }
-        return card.reason.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    private var metaTail: String? {
+    private var styleOneTail: String? {
         var parts: [String] = []
+        if rank == nil, let r = card.reason, !r.isEmpty { parts.append(r) }
         if let v = card.views { parts.append(Lf("%@ 播放", "\(formatCount(v))")) }
         if rank == nil {
             if let d = card.viewedAt { parts.append(formatRelativeDate(d)) } else if let d = card.pubdate { parts.append(formatRelativeDate(d)) }
@@ -527,14 +591,37 @@ struct LibraryRow: View {
 struct CardMenu: View {
     let card: VideoCard
     var removeAction: ((VideoCard) -> Void)?
+    var showDislike: Bool = false
     var body: some View {
         Button(L("打开")) { AppModel.shared.open(card) }
-        Button(L("在底部播放")) { AppModel.shared.playInBackground(card) }
+        Button(L("在底部播放")) { AppModel.shared.playInBackground(card, userInitiated: true) }
         if AppModel.shared.account.loggedIn {
             Button(L("添加到稍后再看")) { AppModel.shared.addToWatchLater(card) }
         }
         if let mid = card.ownerMid, mid > 0 {
             Button(L("查看 UP 主主页")) { AppModel.shared.go(.space(mid)) }
+        }
+        if showDislike {
+            Menu {
+                if let meta = card.feedMeta, !meta.dislikeOptions.isEmpty {
+                    ForEach(meta.dislikeOptions) { option in
+                        Button(option.name) { AppModel.shared.dislike(card, option: option) }
+                    }
+                    if !meta.feedbackOptions.isEmpty {
+                        Divider()
+                        ForEach(meta.feedbackOptions) { option in
+                            Button(option.name) { AppModel.shared.dislike(card, option: option) }
+                        }
+                    }
+                } else {
+                    Button(L("不再推荐此视频")) { AppModel.shared.dislike(card, option: nil, blockOwner: false) }
+                    if let mid = card.ownerMid, mid > 0, !card.owner.isEmpty {
+                        Button(Lf("不再推荐 UP 主：%@", card.owner)) { AppModel.shared.dislike(card, option: nil, blockOwner: true) }
+                    }
+                }
+            } label: {
+                Label(L("不感兴趣"), systemImage: "hand.thumbsdown")
+            }
         }
         if let removeAction { Button(L("从列表中移除")) { removeAction(card) } }
 

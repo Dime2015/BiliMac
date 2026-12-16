@@ -137,12 +137,17 @@ extension BiliAPI {
         let d = try await get("https://api.bilibili.com/x/web-interface/region/feed/rcmd", [
             "display_id": "\(page)", "request_cnt": "15", "from_region": "\(tid)", "device": "web", "plat": "30",
         ])
-        return d.arr("archives").compactMap { a -> VideoCard? in
+        let cards: [VideoCard] = d.arr("archives").compactMap { a -> VideoCard? in
             guard (a.str("goto") ?? "av") == "av", var c = VideoCard.archive(a) else { return nil }
             // This feed names the channel under `author`, not `owner`.
-            if let au = a.obj("author") { c.owner = au.str("name") ?? c.owner; c.ownerMid = au.int("mid") ?? c.ownerMid }
+            if let au = a.obj("author") {
+                c.owner = au.str("name") ?? c.owner
+                c.ownerMid = au.int("mid") ?? c.ownerMid
+                c.ownerFace = imageURL(au.str("face") ?? au.str("avatar")) ?? c.ownerFace
+            }
             return c
         }
+        return await enrichFaces(cards)
     }
 
     /// 分区排行 (top 100 of the last few days). Signed out, it answers -352 unless it comes from the ranking page.
@@ -250,16 +255,15 @@ struct RegionTags: View {
     @State private var showMore = false
 
     var body: some View {
-        let cols = Platform.isIOS
-            ? [GridItem(.adaptive(minimum: 78), spacing: 8)]
-            : Array(repeating: GridItem(.flexible(), spacing: 8), count: 9)
+        #if os(iOS)
+        let cols = [GridItem(.adaptive(minimum: 78), spacing: 8)]
         LazyVGrid(columns: cols, spacing: 8) {
             ForEach(Region.main) { r in
                 RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
             }
             RegionPill(title: L("更多"), chevron: true, active: showMore) { showMore.toggle() }
                 .popover(isPresented: $showMore, arrowEdge: .bottom) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: Platform.isIOS ? 3 : 4), spacing: 8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 3), spacing: 8) {
                         ForEach(Region.more) { r in
                             RegionPill(title: r.name) {
                                 showMore = false
@@ -270,6 +274,32 @@ struct RegionTags: View {
                     .padding(14)
                 }
         }
+        #else
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(Array(Region.main.prefix(9))) { r in
+                    RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(Region.main.dropFirst(9))) { r in
+                    RegionPill(title: r.name) { AppModel.shared.go(.region(r.id)) }
+                }
+                RegionPill(title: L("更多"), chevron: true, active: showMore) { showMore.toggle() }
+                    .popover(isPresented: $showMore, arrowEdge: .bottom) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 4), spacing: 8) {
+                            ForEach(Region.more) { r in
+                                RegionPill(title: r.name) {
+                                    showMore = false
+                                    AppModel.shared.go(.region(r.id))
+                                }
+                            }
+                        }
+                        .padding(14)
+                    }
+            }
+        }
+        #endif
     }
 }
 
@@ -366,6 +396,21 @@ private struct VideoRegionPage: View {
     var body: some View {
         let list = app.list(for: "region:\(region.id):\(mode.rawValue)")
         MainPanel(tint: region.tint) {
+            #if os(macOS)
+            MacFeedScrollView(list: list, ranked: mode == .ranking, pagePadH: pagePadH, topPad: 0, bottomPad: 28, headerSpacing: 18, headerKey: AnyHashable("\(region.id)|\(mode.rawValue)")) {
+                RegionHeader(region: region) {
+                    SlidingChips(options: modes.map { ($0, $0.title) }, selection: $mode, style: .white)
+                    Button { Task { await list.reload() } } label: {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .bold))
+                    }
+                    .buttonStyle(.pressable)
+                    .foregroundStyle(Theme.text2)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help(L("刷新 ⌘R"))
+                }
+            }
+            .id(mode)
+            #else
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     RegionHeader(region: region) {
@@ -384,6 +429,7 @@ private struct VideoRegionPage: View {
                 .padding(.bottom, 28)
             }
             .id(mode)
+            #endif
         }
     }
 }

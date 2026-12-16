@@ -54,8 +54,8 @@ final class KeepAwake: @unchecked Sendable {
         let hasPlaying = !playing.isEmpty
         DispatchQueue.main.async {
             let want = hasPlaying
-                && (AppSettings.shared.keepAwake || ExternalDisplayManager.shared.dimScreenForExternalPlayback)
-                && !ExternalDisplayManager.shared.isExternalPlaybackActive
+                && (AppSettings.shared.keepAwake || ExternalDisplayManager.shared.isZeroBrightnessDimActive)
+                && !ExternalDisplayManager.shared.isExternalDirectActive
             if UIApplication.shared.isIdleTimerDisabled != want {
                 UIApplication.shared.isIdleTimerDisabled = want
             }

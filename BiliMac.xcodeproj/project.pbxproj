@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		013970D04E1A003DF1F3E437 /* FeedIntelligenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F60C660D7CEE1AFCA10F1D /* FeedIntelligenceStore.swift */; };
 		06364688A2C72DC3588F6A95 /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61B9379778D72EE557BDA21D /* MediaPlayer.framework */; };
 		06393EAFDB1C7314073337BF /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211EFA177C25287AF8E26859 /* Util.swift */; };
 		065B6B66135EA18FF5F8C4A6 /* PerfBench.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA2DD51EEDA4EB60ADDD9D2 /* PerfBench.swift */; };
@@ -18,18 +19,19 @@
 		0D55DB57429FA0AA24546274 /* Danmaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F71A96BCA0EA401A89D10C4 /* Danmaku.swift */; };
 		0FBA47CBE4ADEB60D047FBF1 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED88064B0D1D57A7FB4601A /* AppModel.swift */; };
 		0FD0FAFCA67FE1292ABBD8EB /* PlayerSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC6BCC60C0BE334A5719533A /* PlayerSurface.swift */; };
+		100277473B2FA6F2CA3234FB /* ExternalPlaybackState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A7D50F01EF5E34E4C2FFC6 /* ExternalPlaybackState.swift */; };
 		11B3D1AF4A31E1115DF3A364 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3F8352BAF3D372CF107240AB /* Network.framework */; };
 		124B7A0E475095F4BCE5C830 /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFBBD18AD41A3CF88086B7D /* Pages.swift */; };
 		13D08B76D83BF33E65ABB95F /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3F8352BAF3D372CF107240AB /* Network.framework */; };
 		14CA70D0458964301752D054 /* SpeedTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106CE17E78836EAA043475A3 /* SpeedTest.swift */; };
 		15E0B69A8D777E982ADE011B /* PlayerSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC6BCC60C0BE334A5719533A /* PlayerSurface.swift */; };
+		1655BEF0CCF3DBE1901F76D8 /* iOSVolumeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A799F6FF4E2B2EC56CEA93 /* iOSVolumeControl.swift */; };
 		1B58B3A090A9B6CD0FC7A345 /* LiveDanmaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D3E1395E31866FF822DDDE9 /* LiveDanmaku.swift */; };
 		1E0B451A3967D81B0DBEF577 /* PlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 218AE8DF1783F8B72FA2CFD3 /* PlayerController.swift */; };
 		1E594A76B47C98D920DAC1ED /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6EC80CBFC63D0B3A67360A46 /* Metal.framework */; };
 		2336CDC0BC8649E82EF24EF6 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FC4E7E55B62EE7139C3D56F /* QuartzCore.framework */; };
 		238DA335170DA73490847E52 /* iPadNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6657B088FDBD69E2D091C668 /* iPadNavigation.swift */; };
 		24DCCE840C50D48F1C7CDAEF /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = C484DC9F93143629D80FA2B5 /* App.swift */; };
-		2669135ABFAB5C875D045E5D /* iOSMediaSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF226F92EA1E2B8AE9C697BC /* iOSMediaSession.swift */; };
 		29D8169C020F124705DD941A /* Regions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5302F1EBDBB5B674FB0DFAF /* Regions.swift */; };
 		2A37D111C1FCC9E848B990F9 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F583DF2C1BCD2EA8B231D6E /* IOKit.framework */; };
 		2ABCB4F7A7BC82BB3D577E28 /* Interactive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9CE2D874B8B971539FA1BC /* Interactive.swift */; };
@@ -55,41 +57,52 @@
 		5244325D12FBF9C485D586AD /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6F3A0FED1B2C1D6E00AA9112 /* Localizable.strings */; };
 		535A5077B14FB175EC9C1624 /* AudioFX.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54D2CCC93D7292288020E669 /* AudioFX.swift */; };
 		54B5ECA5FA4775D5188ACFFF /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39EF7E2B640105766321C45A /* RootView.swift */; };
+		56C3DE98917187855A204953 /* ExternalPlaybackState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A7D50F01EF5E34E4C2FFC6 /* ExternalPlaybackState.swift */; };
+		575DF8DB2A1C4EAEEF9ED3C4 /* iOSTopPullDismiss.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10BCEB191AE32342890E86A /* iOSTopPullDismiss.swift */; };
+		581EC9A3653BCB8721EBF186 /* iOSPiPAndNowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81578A50CF77D17DAFF4835 /* iOSPiPAndNowPlaying.swift */; };
 		5874A86459B5D6CCC9FD3B94 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 63D1B0AA7EF4BFD1CA634B47 /* AppIcon.icns */; };
 		58FF734DBDF2F3A510D6D022 /* LinePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 354C714C9339A8BDDAF3FFE8 /* LinePicker.swift */; };
 		5F27F249A186B42B4F88A12F /* TrafficLights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D8CAE43989D2697D4E9EA15 /* TrafficLights.swift */; };
 		669E68D3DE7402CB27987440 /* DownloadViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA83DA739FE195AC97FB2290 /* DownloadViews.swift */; };
 		671A22C17542B8CA5C568742 /* HLSProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E82164984A5BF63E94611AC8 /* HLSProxy.swift */; };
 		69DC4A6B458292F8A49E01DE /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC50EA1D571C411946B49344 /* Settings.swift */; };
+		6AEFD02648C589266FBF45D8 /* FeedIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545CAD4EB9C8D4906C658CEA /* FeedIntelligence.swift */; };
+		6C605F61ED8C272B1367F996 /* iOSTopPullDismiss.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10BCEB191AE32342890E86A /* iOSTopPullDismiss.swift */; };
 		6EC1CDD87A30EBC5AFF29A3F /* LinePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 354C714C9339A8BDDAF3FFE8 /* LinePicker.swift */; };
 		6FB612E16D180D476B64C15B /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D16B95A177425B3BC8411A6 /* Vision.framework */; };
 		723F81287EB47189F94387BC /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04D74729391046A17E25A1D6 /* AVFoundation.framework */; };
 		7351A86692F7B6AA3EF7AC67 /* LiveNow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB88AE8807AB07BBBFC88B77 /* LiveNow.swift */; };
 		77EDA81D6F9B71A6A12954D2 /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFBBD18AD41A3CF88086B7D /* Pages.swift */; };
 		7A351CB77CB95F972F2BD4C3 /* Comments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09B8E421B5B7AF69919F9F4F /* Comments.swift */; };
+		7AC53AEE4D274DB7CE9A4AD9 /* iOSPiPAndNowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81578A50CF77D17DAFF4835 /* iOSPiPAndNowPlaying.swift */; };
+		7B6D8F0F397758BFBA9D8093 /* iOSExternalDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E2EDA611D72742888A5572 /* iOSExternalDisplay.swift */; };
 		7B8CA4AA576AA0298CB7AC1D /* Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CFFE6D95FD1DD73EF9CAFE5 /* Search.swift */; };
 		7FE53C76BE0328A3832AD8EA /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D16B95A177425B3BC8411A6 /* Vision.framework */; };
 		80C62F63AA9BBD02B85E090C /* SearchResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0D2AC61D022AF7EF220D4E /* SearchResults.swift */; };
 		80C741D9A97F836DA911906F /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04D74729391046A17E25A1D6 /* AVFoundation.framework */; };
+		8226D8740F4D5ECC4A78D843 /* iOSCinemaRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2C3882ED7660847E181891 /* iOSCinemaRemoteView.swift */; };
 		83E4FD187D32D54BA9541EBE /* TrafficLights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D8CAE43989D2697D4E9EA15 /* TrafficLights.swift */; };
 		845AE8AFF0A02EDE879987B5 /* PerfBench.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA2DD51EEDA4EB60ADDD9D2 /* PerfBench.swift */; };
 		8503118294DA0D905C693692 /* HLSProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E82164984A5BF63E94611AC8 /* HLSProxy.swift */; };
 		8D6DCEC43583BF58DE8F11F4 /* Bangumi.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2417005243FB4C5D1293B1 /* Bangumi.swift */; };
 		8E43320EB5220C4A7CC32BAE /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED88064B0D1D57A7FB4601A /* AppModel.swift */; };
 		9402545618531AEF008BE63B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = DD75EE3B7748AF4F5C1B562C /* Localizable.strings */; };
-		95CB2E311DE7169A7E45C483 /* iOSMediaSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF226F92EA1E2B8AE9C697BC /* iOSMediaSession.swift */; };
 		9893E9F16E6FFD1CBC879806 /* PersonMask.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA925BA444F809274835D76F /* PersonMask.swift */; };
 		A1AF86592A22D7C601F7DD3F /* MediaToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1AEA7A446932C4BC02E869F /* MediaToolbox.framework */; };
 		A28C1FF0705FC28ECCA44923 /* SuperRes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8033BD089B17F8129A64B5D5 /* SuperRes.swift */; };
 		A342F7F4426470566C3CB819 /* BiliAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C7044B5AF3D392BFD7A56BB /* BiliAPI.swift */; };
 		A3F15AF4F2AA41A2083A8A0C /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211EFA177C25287AF8E26859 /* Util.swift */; };
 		A5E028A70DC25212E2026078 /* Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF4418220CF3097048E185A0 /* Live.swift */; };
+		A86AB96FDDA93F15D02E5AD5 /* MacFeedGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF1DFADACA3E527381332613 /* MacFeedGrid.swift */; };
 		AD06FEAEE81758E39F49495C /* AppearanceSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6B61CDEA5094CAC0400B528 /* AppearanceSwitch.swift */; };
+		ADC36941C74F7B278C826B9A /* iOSExternalDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E2EDA611D72742888A5572 /* iOSExternalDisplay.swift */; };
 		AFC0A4410AECFBD5980244D6 /* Messages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CC263F562F8F7999799F32 /* Messages.swift */; };
+		B008621FC0D4E0ECBAF2D5F4 /* FeedIntelligenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6F60C660D7CEE1AFCA10F1D /* FeedIntelligenceStore.swift */; };
 		B32D723FD1C3AEEC7E8E2DD8 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = DD75EE3B7748AF4F5C1B562C /* Localizable.strings */; };
 		B423ABCEA33F19458B218E6F /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6EC80CBFC63D0B3A67360A46 /* Metal.framework */; };
 		B53E90462B07148D8AA2ED34 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A57142B6A81199DB029A5FB /* VideoToolbox.framework */; };
 		B622A6D6ED8D3A524C0365D5 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FC4E7E55B62EE7139C3D56F /* QuartzCore.framework */; };
+		B73230220932DCDB0228D820 /* iOSAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2131F809C0C1BD836D85E47 /* iOSAudioSession.swift */; };
 		B92C271E482E908B6B7117B6 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6B03499F07BCBB1E6DE0DD16 /* CoreImage.framework */; };
 		BC1948E17190F5DFCA162B79 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A57142B6A81199DB029A5FB /* VideoToolbox.framework */; };
 		BC91335909AE4E0F1A810631 /* KeepAwake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A10346C63A7F60DE200F877 /* KeepAwake.swift */; };
@@ -98,12 +111,16 @@
 		C1B36F879EA2D0091F15C2D9 /* SettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B3026DA112D2E791321796 /* SettingsPage.swift */; };
 		C42D3CCE32882019A82FA85E /* Floating.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7EE9D2E90F31B3D11D4A29 /* Floating.swift */; };
 		C51FECCD06BF0589EEF7083C /* FeaturedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1435DC5331154330F2A029D5 /* FeaturedView.swift */; };
+		C9ECA1C55A41E6C43BFD745F /* iOSVolumeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A799F6FF4E2B2EC56CEA93 /* iOSVolumeControl.swift */; };
 		CAE7561AB19A148D85D4010B /* HangRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26E02DDAE60F416A5259CB8D /* HangRecorder.swift */; };
 		CBB8D9F59C4A999ECD403A9B /* KeepAwake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A10346C63A7F60DE200F877 /* KeepAwake.swift */; };
 		CC0EF14C16C033FCA835679D /* Interactive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9CE2D874B8B971539FA1BC /* Interactive.swift */; };
 		CCD5B3334ED265D600DFD69C /* Download.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416ECC6CC00E182B9D071375 /* Download.swift */; };
+		CFA17410E1F1DF810F38BFAF /* FeedIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545CAD4EB9C8D4906C658CEA /* FeedIntelligence.swift */; };
+		D06F71177C20155EC99F661A /* iOSCinemaRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2C3882ED7660847E181891 /* iOSCinemaRemoteView.swift */; };
 		D0A7CAF8218025B5C01B2AB7 /* LiveNow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB88AE8807AB07BBBFC88B77 /* LiveNow.swift */; };
 		D1BB0C4AD8CEC543F3A598A1 /* PersonMask.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA925BA444F809274835D76F /* PersonMask.swift */; };
+		D2AE6328D6A6D4358C5B3700 /* iOSAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2131F809C0C1BD836D85E47 /* iOSAudioSession.swift */; };
 		D908A7201251E066574ABF55 /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 43ADCD18AA3DF16B09BE8CEC /* AVKit.framework */; };
 		D9CDD7CC97A673406C3E4859 /* AppFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12991E4914B06C446BA28251 /* AppFeed.swift */; };
 		D9E30A2C89F1BE838C34C7B4 /* AppearanceSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6B61CDEA5094CAC0400B528 /* AppearanceSwitch.swift */; };
@@ -122,6 +139,7 @@
 		E7788D4B55ADC1EEB528BD15 /* Bangumi.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2417005243FB4C5D1293B1 /* Bangumi.swift */; };
 		E7EBE0348F7427FE82C9C893 /* Logo.png in Resources */ = {isa = PBXBuildFile; fileRef = FC95A2D5FDE3B5128DD94B79 /* Logo.png */; };
 		E86A4754C21647E19302ABAE /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB15BF63A008E549D91F40CF /* Components.swift */; };
+		E99C996424D2A96FB2C5D1D4 /* MacFeedGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF1DFADACA3E527381332613 /* MacFeedGrid.swift */; };
 		EA5D836F1DAC5B3DCD371859 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0FFD4D69C7845EBA47B78D95 /* Localizable.strings */; };
 		EC54FECC39F27BCE191FEC8B /* iPadNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6657B088FDBD69E2D091C668 /* iPadNavigation.swift */; };
 		EE54D339BA0BB58F662B12C5 /* SettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B3026DA112D2E791321796 /* SettingsPage.swift */; };
@@ -141,6 +159,7 @@
 		09B8E421B5B7AF69919F9F4F /* Comments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Comments.swift; sourceTree = "<group>"; };
 		0C7044B5AF3D392BFD7A56BB /* BiliAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliAPI.swift; sourceTree = "<group>"; };
 		0D3E1395E31866FF822DDDE9 /* LiveDanmaku.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDanmaku.swift; sourceTree = "<group>"; };
+		0F2C3882ED7660847E181891 /* iOSCinemaRemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSCinemaRemoteView.swift; sourceTree = "<group>"; };
 		0FFD4D69C7845EBA47B78D95 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = Localizable.strings; sourceTree = "<group>"; };
 		106CE17E78836EAA043475A3 /* SpeedTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTest.swift; sourceTree = "<group>"; };
 		12991E4914B06C446BA28251 /* AppFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFeed.swift; sourceTree = "<group>"; };
@@ -163,6 +182,7 @@
 		416ECC6CC00E182B9D071375 /* Download.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Download.swift; sourceTree = "<group>"; };
 		43ADCD18AA3DF16B09BE8CEC /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
 		4A57142B6A81199DB029A5FB /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
+		545CAD4EB9C8D4906C658CEA /* FeedIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedIntelligence.swift; sourceTree = "<group>"; };
 		54D2CCC93D7292288020E669 /* AudioFX.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFX.swift; sourceTree = "<group>"; };
 		58CC263F562F8F7999799F32 /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		5C7EE9D2E90F31B3D11D4A29 /* Floating.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Floating.swift; sourceTree = "<group>"; };
@@ -177,6 +197,7 @@
 		6EC80CBFC63D0B3A67360A46 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		6F3A0FED1B2C1D6E00AA9112 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = Localizable.strings; sourceTree = "<group>"; };
 		6F583DF2C1BCD2EA8B231D6E /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
+		74A7D50F01EF5E34E4C2FFC6 /* ExternalPlaybackState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalPlaybackState.swift; sourceTree = "<group>"; };
 		76B3026DA112D2E791321796 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		7ADDC46466E013BFC7891FFB /* UpNextDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextDock.swift; sourceTree = "<group>"; };
 		8033BD089B17F8129A64B5D5 /* SuperRes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperRes.swift; sourceTree = "<group>"; };
@@ -184,9 +205,11 @@
 		8CFBBD18AD41A3CF88086B7D /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		9ED88064B0D1D57A7FB4601A /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		9F2417005243FB4C5D1293B1 /* Bangumi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bangumi.swift; sourceTree = "<group>"; };
+		A2131F809C0C1BD836D85E47 /* iOSAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSAudioSession.swift; sourceTree = "<group>"; };
+		A2A799F6FF4E2B2EC56CEA93 /* iOSVolumeControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSVolumeControl.swift; sourceTree = "<group>"; };
 		A4D9875FB495E2FCE5D193B1 /* Space.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Space.swift; sourceTree = "<group>"; };
+		A81578A50CF77D17DAFF4835 /* iOSPiPAndNowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSPiPAndNowPlaying.swift; sourceTree = "<group>"; };
 		AB15BF63A008E549D91F40CF /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
-		AF226F92EA1E2B8AE9C697BC /* iOSMediaSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSMediaSession.swift; sourceTree = "<group>"; };
 		B6B61CDEA5094CAC0400B528 /* AppearanceSwitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSwitch.swift; sourceTree = "<group>"; };
 		BA83DA739FE195AC97FB2290 /* DownloadViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadViews.swift; sourceTree = "<group>"; };
 		BA925BA444F809274835D76F /* PersonMask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonMask.swift; sourceTree = "<group>"; };
@@ -194,12 +217,16 @@
 		BD6066C220DB3D03F78A87F7 /* BiliMac-iPad.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "BiliMac-iPad.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF4418220CF3097048E185A0 /* Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Live.swift; sourceTree = "<group>"; };
 		C484DC9F93143629D80FA2B5 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		C7E2EDA611D72742888A5572 /* iOSExternalDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSExternalDisplay.swift; sourceTree = "<group>"; };
 		CDA2DD51EEDA4EB60ADDD9D2 /* PerfBench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfBench.swift; sourceTree = "<group>"; };
+		D10BCEB191AE32342890E86A /* iOSTopPullDismiss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSTopPullDismiss.swift; sourceTree = "<group>"; };
 		DB88AE8807AB07BBBFC88B77 /* LiveNow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveNow.swift; sourceTree = "<group>"; };
 		DC50EA1D571C411946B49344 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		DD75EE3B7748AF4F5C1B562C /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = Localizable.strings; sourceTree = "<group>"; };
 		DE9CE2D874B8B971539FA1BC /* Interactive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interactive.swift; sourceTree = "<group>"; };
+		DF1DFADACA3E527381332613 /* MacFeedGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFeedGrid.swift; sourceTree = "<group>"; };
 		E1AEA7A446932C4BC02E869F /* MediaToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaToolbox.framework; path = System/Library/Frameworks/MediaToolbox.framework; sourceTree = SDKROOT; };
+		E6F60C660D7CEE1AFCA10F1D /* FeedIntelligenceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedIntelligenceStore.swift; sourceTree = "<group>"; };
 		E82164984A5BF63E94611AC8 /* HLSProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSProxy.swift; sourceTree = "<group>"; };
 		F5302F1EBDBB5B674FB0DFAF /* Regions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Regions.swift; sourceTree = "<group>"; };
 		FC0D2AC61D022AF7EF220D4E /* SearchResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchResults.swift; sourceTree = "<group>"; };
@@ -263,6 +290,16 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		44063F6650CAD1D3F400C6DC /* BiliMacState */ = {
+			isa = PBXGroup;
+			children = (
+				74A7D50F01EF5E34E4C2FFC6 /* ExternalPlaybackState.swift */,
+				545CAD4EB9C8D4906C658CEA /* FeedIntelligence.swift */,
+			);
+			name = BiliMacState;
+			path = Sources/BiliMacState;
+			sourceTree = "<group>";
+		};
 		5284459982CCAEFF002209A6 /* iPadOS */ = {
 			isa = PBXGroup;
 			children = (
@@ -285,6 +322,7 @@
 			isa = PBXGroup;
 			children = (
 				FB719819F6A7A0D307FAF2E1 /* BiliMac */,
+				44063F6650CAD1D3F400C6DC /* BiliMacState */,
 				DB354734A2CE6C8F6CA8F1C3 /* en.lproj */,
 				5284459982CCAEFF002209A6 /* iPadOS */,
 				0AEFA576751CE74464C5004A /* ja.lproj */,
@@ -350,11 +388,17 @@
 				416ECC6CC00E182B9D071375 /* Download.swift */,
 				BA83DA739FE195AC97FB2290 /* DownloadViews.swift */,
 				1435DC5331154330F2A029D5 /* FeaturedView.swift */,
+				E6F60C660D7CEE1AFCA10F1D /* FeedIntelligenceStore.swift */,
 				5C7EE9D2E90F31B3D11D4A29 /* Floating.swift */,
 				26E02DDAE60F416A5259CB8D /* HangRecorder.swift */,
 				E82164984A5BF63E94611AC8 /* HLSProxy.swift */,
 				DE9CE2D874B8B971539FA1BC /* Interactive.swift */,
-				AF226F92EA1E2B8AE9C697BC /* iOSMediaSession.swift */,
+				A2131F809C0C1BD836D85E47 /* iOSAudioSession.swift */,
+				0F2C3882ED7660847E181891 /* iOSCinemaRemoteView.swift */,
+				C7E2EDA611D72742888A5572 /* iOSExternalDisplay.swift */,
+				A81578A50CF77D17DAFF4835 /* iOSPiPAndNowPlaying.swift */,
+				D10BCEB191AE32342890E86A /* iOSTopPullDismiss.swift */,
+				A2A799F6FF4E2B2EC56CEA93 /* iOSVolumeControl.swift */,
 				6657B088FDBD69E2D091C668 /* iPadNavigation.swift */,
 				8A10346C63A7F60DE200F877 /* KeepAwake.swift */,
 				354C714C9339A8BDDAF3FFE8 /* LinePicker.swift */,
@@ -362,6 +406,7 @@
 				0D3E1395E31866FF822DDDE9 /* LiveDanmaku.swift */,
 				2AC22FB7F435F9AA3AB864FF /* LiveHome.swift */,
 				DB88AE8807AB07BBBFC88B77 /* LiveNow.swift */,
+				DF1DFADACA3E527381332613 /* MacFeedGrid.swift */,
 				58CC263F562F8F7999799F32 /* Messages.swift */,
 				635AA08A9A56DBA654D4B26E /* Models.swift */,
 				4106E90285CF884C4965ADB7 /* Motion.swift */,
@@ -515,7 +560,10 @@
 				FF0BD532F37216B063D2231E /* DetailView.swift in Sources */,
 				CCD5B3334ED265D600DFD69C /* Download.swift in Sources */,
 				669E68D3DE7402CB27987440 /* DownloadViews.swift in Sources */,
+				56C3DE98917187855A204953 /* ExternalPlaybackState.swift in Sources */,
 				498D314E1F53118B8915ACE5 /* FeaturedView.swift in Sources */,
+				CFA17410E1F1DF810F38BFAF /* FeedIntelligence.swift in Sources */,
+				013970D04E1A003DF1F3E437 /* FeedIntelligenceStore.swift in Sources */,
 				4274F3B83DFBA2494C83310E /* Floating.swift in Sources */,
 				8503118294DA0D905C693692 /* HLSProxy.swift in Sources */,
 				DCA0E6350C8E69FA91B71B5D /* HangRecorder.swift in Sources */,
@@ -526,6 +574,7 @@
 				FD0795D9CC67B5997F347B77 /* LiveDanmaku.swift in Sources */,
 				4828DF361D2B79EFB0C20C60 /* LiveHome.swift in Sources */,
 				D0A7CAF8218025B5C01B2AB7 /* LiveNow.swift in Sources */,
+				A86AB96FDDA93F15D02E5AD5 /* MacFeedGrid.swift in Sources */,
 				2FA7BFD94F476BCBC1443D2C /* Messages.swift in Sources */,
 				DD38A9797662CD6130EB956B /* Models.swift in Sources */,
 				0A58D6931B68F6FED45E1ABD /* Motion.swift in Sources */,
@@ -547,7 +596,12 @@
 				83E4FD187D32D54BA9541EBE /* TrafficLights.swift in Sources */,
 				F1C7B8436EE999CC8745946A /* UpNextDock.swift in Sources */,
 				06393EAFDB1C7314073337BF /* Util.swift in Sources */,
-				2669135ABFAB5C875D045E5D /* iOSMediaSession.swift in Sources */,
+				D2AE6328D6A6D4358C5B3700 /* iOSAudioSession.swift in Sources */,
+				8226D8740F4D5ECC4A78D843 /* iOSCinemaRemoteView.swift in Sources */,
+				7B6D8F0F397758BFBA9D8093 /* iOSExternalDisplay.swift in Sources */,
+				581EC9A3653BCB8721EBF186 /* iOSPiPAndNowPlaying.swift in Sources */,
+				6C605F61ED8C272B1367F996 /* iOSTopPullDismiss.swift in Sources */,
+				C9ECA1C55A41E6C43BFD745F /* iOSVolumeControl.swift in Sources */,
 				238DA335170DA73490847E52 /* iPadNavigation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -570,7 +624,10 @@
 				3761CEBD79F936517E02D05C /* DetailView.swift in Sources */,
 				3FAF0A531585483EEB2437BA /* Download.swift in Sources */,
 				E300E0358FD60CBE8057CDB0 /* DownloadViews.swift in Sources */,
+				100277473B2FA6F2CA3234FB /* ExternalPlaybackState.swift in Sources */,
 				C51FECCD06BF0589EEF7083C /* FeaturedView.swift in Sources */,
+				6AEFD02648C589266FBF45D8 /* FeedIntelligence.swift in Sources */,
+				B008621FC0D4E0ECBAF2D5F4 /* FeedIntelligenceStore.swift in Sources */,
 				C42D3CCE32882019A82FA85E /* Floating.swift in Sources */,
 				671A22C17542B8CA5C568742 /* HLSProxy.swift in Sources */,
 				CAE7561AB19A148D85D4010B /* HangRecorder.swift in Sources */,
@@ -581,6 +638,7 @@
 				1B58B3A090A9B6CD0FC7A345 /* LiveDanmaku.swift in Sources */,
 				4ED344AB423712DDF394ADC8 /* LiveHome.swift in Sources */,
 				7351A86692F7B6AA3EF7AC67 /* LiveNow.swift in Sources */,
+				E99C996424D2A96FB2C5D1D4 /* MacFeedGrid.swift in Sources */,
 				AFC0A4410AECFBD5980244D6 /* Messages.swift in Sources */,
 				DE0C9C9CE148DA72F4998606 /* Models.swift in Sources */,
 				C11DB6285361733D7C399FB9 /* Motion.swift in Sources */,
@@ -602,7 +660,12 @@
 				5F27F249A186B42B4F88A12F /* TrafficLights.swift in Sources */,
 				2C90AD910E06C79C9FD646F9 /* UpNextDock.swift in Sources */,
 				A3F15AF4F2AA41A2083A8A0C /* Util.swift in Sources */,
-				95CB2E311DE7169A7E45C483 /* iOSMediaSession.swift in Sources */,
+				B73230220932DCDB0228D820 /* iOSAudioSession.swift in Sources */,
+				D06F71177C20155EC99F661A /* iOSCinemaRemoteView.swift in Sources */,
+				ADC36941C74F7B278C826B9A /* iOSExternalDisplay.swift in Sources */,
+				7AC53AEE4D274DB7CE9A4AD9 /* iOSPiPAndNowPlaying.swift in Sources */,
+				575DF8DB2A1C4EAEEF9ED3C4 /* iOSTopPullDismiss.swift in Sources */,
+				1655BEF0CCF3DBE1901F76D8 /* iOSVolumeControl.swift in Sources */,
 				EC54FECC39F27BCE191FEC8B /* iPadNavigation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -616,7 +679,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 31;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -703,7 +766,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 31;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = BiliMac;
 				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
@@ -726,7 +789,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 31;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = BiliMac;
 				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
@@ -809,7 +872,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 31;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

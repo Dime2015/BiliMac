@@ -965,10 +965,10 @@ struct PlayerPicture: View {
     @ObservedObject var controller: PlayerController
     var mode: PlayerMode = .normal
     var enablesPiP: Bool = true
-    var isExternalDisplayLayer: Bool = false
     @ObservedObject private var settings = AppSettings.shared
     #if os(iOS)
     @ObservedObject private var pip = PiPManager.shared
+    @ObservedObject private var extDisplay = ExternalDisplayManager.shared
     #endif
     @Environment(\.displayScale) private var displayScale
     @State private var srDrawing = false
@@ -980,7 +980,7 @@ struct PlayerPicture: View {
             #if os(iOS)
             let maxW = min(g.size.width * scale, 3840)
             let effScale = g.size.width > 0 ? maxW / g.size.width : scale
-            let blockedBySystem = controller.isExternalPlaybackActive || pip.isStartingOrActive
+            let blockedBySystem = controller.isExternalPlaybackActive || pip.isStartingOrActive || extDisplay.shouldSuppressLocalFXAndDanmaku
             #else
             let effScale = scale
             let blockedBySystem = false
@@ -989,11 +989,7 @@ struct PlayerPicture: View {
             // Only when the picture is drawn noticeably larger than the source, and not HDR / AirPlay video / PiP.
             let wanted = settings.superResolution && !blockedBySystem && source.height > 0 && fitHeight > source.height * 1.15 && !controller.isHDR
             ZStack {
-                #if os(iOS)
-                VideoLayer(player: controller.player, dynamicRange: effectiveRange, enablesPiP: enablesPiP, isExternalDisplayLayer: isExternalDisplayLayer)
-                #else
                 VideoLayer(player: controller.player, dynamicRange: effectiveRange, enablesPiP: enablesPiP)
-                #endif
                 if wanted {
                     SuperResRepresentable(controller: controller, drawing: $srDrawing)
                 }

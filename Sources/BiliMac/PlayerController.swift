@@ -1,6 +1,9 @@
 import AVFoundation
 import Combine
 import Foundation
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 #if os(iOS)
 import UIKit
 #endif
@@ -62,7 +65,7 @@ final class PlayerController: ObservableObject {
     /// Fetching it first held a 4K video back by 10 s or more (one throttled connection for the whole file).
     private func prepareAudioFX(stream s: HLSStream, previous: HLSStream?, at time: Double) async -> FXStart {
         #if os(iOS)
-        let suppressFX = isExternalPlaybackActive
+        let suppressFX = isExternalPlaybackActive || ExternalDisplayManager.shared.shouldSuppressLocalFXAndDanmaku
         #else
         let suppressFX = false
         #endif
@@ -142,7 +145,7 @@ final class PlayerController: ObservableObject {
                 }
                 guard let self, !Task.isCancelled, self.stream === s, let item = self.player.currentItem else { return }
                 #if os(iOS)
-                guard !self.isExternalPlaybackActive else {
+                guard !self.isExternalPlaybackActive, !ExternalDisplayManager.shared.shouldSuppressLocalFXAndDanmaku else {
                     self.audioFollower.stop()
                     return
                 }
@@ -218,7 +221,7 @@ final class PlayerController: ObservableObject {
     private func applyAudioFXPathLive() async {
         guard let s = stream, let item = player.currentItem else { return }
         #if os(iOS)
-        let suppressFX = isExternalPlaybackActive
+        let suppressFX = isExternalPlaybackActive || ExternalDisplayManager.shared.shouldSuppressLocalFXAndDanmaku
         #else
         let suppressFX = false
         #endif
@@ -377,7 +380,7 @@ final class PlayerController: ObservableObject {
     private var timeObserver: Any?
     private var tcsObserver: NSKeyValueObservation?
     private var reasonObserver: NSKeyValueObservation?
-    private var extObs: NSKeyValueObservation?
+    private var cachedAudibleGroup: AVMediaSelectionGroup?
     private var appLifecycleTokens: [NSObjectProtocol] = []
     private var ticker: Timer?
     private var history: [Double] = []
@@ -385,6 +388,7 @@ final class PlayerController: ObservableObject {
     private var lastTick: Double?
     private var startTS = Int(Date().timeIntervalSince1970)
     private var sentFirstBeat = false
+    private var sentEndedBeat = false
     private var lastBeat = Date.distantPast
     private var loadStarted = Date()
     private(set) var startupTime: Double?
@@ -397,10 +401,6 @@ final class PlayerController: ObservableObject {
         player.automaticallyWaitsToMinimizeStalling = true
         #if os(iOS)
         ExternalDisplayManager.shared.configure(player: player)
-        extObs = player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] p, _ in
-            let on = p.isExternalPlaybackActive
-            Task { @MainActor in self?.externalPlaybackChanged(on) }
-        }
         let nc = NotificationCenter.default
         appLifecycleTokens.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.syncNowPlaying() }
@@ -411,9 +411,10 @@ final class PlayerController: ObservableObject {
                 self.tick(self.player.currentTime().seconds)
             }
         })
-        ExternalDisplayManager.shared.$dimScreenForExternalPlayback
-            .dropFirst()
+        ExternalDisplayManager.shared.$state
+            .map(\.isZeroBrightnessDimActive)
             .removeDuplicates()
+            .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] dimmed in
                 guard let self, !dimmed else { return }
@@ -458,7 +459,7 @@ final class PlayerController: ObservableObject {
                 if isPlayingNow, !self.startLogged { self.startLogged = true; self.mark("playing") }
                 let waiting = st == .waitingToPlayAtSpecifiedRate
                 if waiting != self.clock.waiting { self.clock.waiting = waiting; self.waitingChanged(waiting) }
-                if st == .paused { self.beat(force: true) }
+                if st == .paused { self.beat(force: true, event: .pause) }
                 #if os(iOS)
                 self.syncNowPlaying()
                 #endif
@@ -529,6 +530,7 @@ final class PlayerController: ObservableObject {
         history = []
         realPlayed = 0
         sentFirstBeat = false
+        sentEndedBeat = false
         startupTime = nil
         manualQuality = false
         everReady = false
@@ -674,13 +676,19 @@ final class PlayerController: ObservableObject {
         tokens.forEach(NotificationCenter.default.removeObserver)
         tokens = [NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             onMainThread {
-                self?.beat(force: true)
+                self?.beat(force: true, event: .ended)
                 self?.onEnd?()
             }
         }]
         attachedAt = Date()
+        cachedAudibleGroup = nil
         player.replaceCurrentItem(with: item)
         watchStart(item)
+        Task { @MainActor [weak self, weak item] in
+            guard let item, let group = try? await item.asset.loadMediaSelectionGroup(for: .audible) else { return }
+            guard let self, self.player.currentItem === item else { return }
+            self.cachedAudibleGroup = group
+        }
         if case .ready = fx, let group = try? await item.asset.loadMediaSelectionGroup(for: .audible), group.allowsEmptySelection {
             item.select(nil, in: group)
         }
@@ -765,14 +773,20 @@ final class PlayerController: ObservableObject {
         tokens = [NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             onMainThread {
                 guard let self else { return }
-                self.beat(force: true)
+                self.beat(force: true, event: self.preview == nil ? .ended : .pause)
                 // The 试看 is over: say so and stay here, rather than moving on to the next video.
                 if self.preview != nil { self.preview?.ended = true } else { self.onEnd?() }
             }
         }]
         attachedAt = Date()
+        cachedAudibleGroup = nil
         player.replaceCurrentItem(with: item)
         watchStart(item)
+        Task { @MainActor [weak self, weak item] in
+            guard let item, let group = try? await item.asset.loadMediaSelectionGroup(for: .audible) else { return }
+            guard let self, self.player.currentItem === item else { return }
+            self.cachedAudibleGroup = group
+        }
         if play {
             #if os(iOS)
             AudioSessionManager.shared.configureAndActivate()
@@ -1090,6 +1104,7 @@ final class PlayerController: ObservableObject {
         let d = end > 0 ? end : .greatestFiniteMagnitude
         let t = min(max(0, secs), d - 0.5)
         if preview?.ended == true, t < d - 1 { preview?.ended = false }
+        if clock.duration > 0, t < clock.duration - 5 { sentEndedBeat = false }
         seekingGeneration += 1
         let gen = seekingGeneration
         pendingSeekTarget = t
@@ -1136,7 +1151,7 @@ final class PlayerController: ObservableObject {
 
     /// Stops playback and releases the stream (reports final progress first).
     func stop() {
-        beat(force: true)
+        beat(force: true, event: .pause)
         loadTask?.cancel()
         teardownItem()
         phase = .idle
@@ -1155,6 +1170,7 @@ final class PlayerController: ObservableObject {
         startWatch?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        cachedAudibleGroup = nil
         seekingGeneration += 1
         pendingSeekTarget = nil
         pendingSeekUntil = .distantPast
@@ -1175,7 +1191,7 @@ final class PlayerController: ObservableObject {
     private func tick(_ t: Double) {
         guard let item = player.currentItem else { return }
         #if os(iOS)
-        let uiSuppressed = UIApplication.shared.applicationState == .background || ExternalDisplayManager.shared.dimScreenForExternalPlayback
+        let uiSuppressed = UIApplication.shared.applicationState == .background || ExternalDisplayManager.shared.isZeroBrightnessDimActive
         #else
         let uiSuppressed = false
         #endif
@@ -1219,19 +1235,20 @@ final class PlayerController: ObservableObject {
             if clock.playing, let last = lastTick, t > last, t - last < 2 { realPlayed += t - last }
             lastTick = t
         }
-        beat(force: false)
+        beat(force: false, event: .tick)
     }
 
     #if os(iOS)
-    private func externalPlaybackChanged(_ on: Bool) {
-        isExternalPlaybackActive = on
-        ExternalDisplayManager.shared.syncExternalPlaybackState(from: player)
+    func setExternalPlaybackActive(_ on: Bool) {
+        if isExternalPlaybackActive != on {
+            isExternalPlaybackActive = on
+        }
         KeepAwake.shared.settingChanged()
         syncExternalDisplayFXMode()
     }
 
     func syncExternalDisplayFXMode() {
-        if isExternalPlaybackActive {
+        if isExternalPlaybackActive || ExternalDisplayManager.shared.shouldSuppressLocalFXAndDanmaku {
             stopFXForExternalDisplay()
         } else if settings.audioLoudness || settings.audioVoice {
             audioSettingsChanged(loudness: settings.audioLoudness, voice: settings.audioVoice)
@@ -1244,10 +1261,14 @@ final class PlayerController: ObservableObject {
             audioFollower.stop()
             stream?.videoOnly = false
             if let item = player.currentItem {
-                Task {
-                    if let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
-                       let first = group.options.first {
-                        item.select(first, in: group)
+                if let group = cachedAudibleGroup, let first = group.options.first {
+                    item.select(first, in: group)
+                } else {
+                    Task {
+                        if let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+                           let first = group.options.first {
+                            item.select(first, in: group)
+                        }
                     }
                 }
             }
@@ -1273,18 +1294,46 @@ final class PlayerController: ObservableObject {
     }
     #endif
 
-    private func beat(force: Bool) {
-        guard settings.reportHistory, CookieJar.shared["SESSDATA"] != nil, !bvid.isEmpty, phase == .ready,
+    private func beat(force: Bool, event: BiliAPI.HeartbeatEvent = .tick) {
+        guard !bvid.isEmpty, phase == .ready else { return }
+        let isCompletedNow = (event == .ended) || (preview == nil && FeedIntelligenceState.isCompleted(progress: clock.time, duration: clock.duration, reachedEnd: false))
+        if !Env.demo, ProcessInfo.processInfo.environment["BILIMAC_PERFBENCH"] == nil {
+            let app = AppModel.shared
+            let ownerMid = (app.nowDetail?.bvid == bvid ? app.nowDetail?.ownerMid : nil)
+                ?? (app.nowCard?.bvid == bvid ? app.nowCard?.ownerMid : nil)
+            FeedIntelligenceStore.shared.recordWatch(
+                bvid: bvid,
+                aid: aid,
+                ownerMid: ownerMid,
+                progress: isCompletedNow ? -1 : clock.time,
+                duration: clock.duration,
+                realPlayed: realPlayed,
+                reachedEnd: isCompletedNow
+            )
+            app.maybePromoteRelated(
+                bvid: bvid,
+                realPlayed: realPlayed,
+                progress: clock.time,
+                duration: clock.duration,
+                completed: isCompletedNow
+            )
+        }
+        guard settings.reportHistory, CookieJar.shared["SESSDATA"] != nil,
               ProcessInfo.processInfo.environment["BILIMAC_NOHEARTBEAT"] == nil, !Env.demo else { return }
-        guard force || Date().timeIntervalSince(lastBeat) >= 15 else { return }
-        guard force || clock.playing else { return }
+        // Once completion (`played_time = -1`, `play_type = 4`) has been sent, never overwrite it on trailing stop()/pause().
+        if sentEndedBeat { return }
+        // Avoid recording 0s phantom watch history entries when opening and bouncing immediately.
+        if !isCompletedNow, !sentFirstBeat, realPlayed < 2, clock.time < 2 { return }
+        guard force || isCompletedNow || Date().timeIntervalSince(lastBeat) >= 15 else { return }
+        guard force || isCompletedNow || clock.playing else { return }
+        let effectiveEvent: BiliAPI.HeartbeatEvent = isCompletedNow ? .ended : (sentFirstBeat ? event : .start)
         lastBeat = Date()
-        let first = !sentFirstBeat
         sentFirstBeat = true
+        if effectiveEvent == .ended { sentEndedBeat = true }
         let (aid, bvid, cid, ep) = (aid, bvid, cid, episode)
         let played = Int(clock.time), real = Int(realPlayed), start = startTS
         Task.detached {
-            await BiliAPI.shared.heartbeat(aid: aid, bvid: bvid, cid: cid, episode: ep, played: played, realPlayed: real, start: start, first: first)
+            await BiliAPI.shared.heartbeat(aid: aid, bvid: bvid, cid: cid, episode: ep, played: played, realPlayed: real, start: start, event: effectiveEvent)
         }
     }
 

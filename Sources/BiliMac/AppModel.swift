@@ -1,6 +1,9 @@
 import QuartzCore
 import Combine
 import SwiftUI
+#if canImport(BiliMacState)
+import BiliMacState
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -105,6 +108,8 @@ final class PagedList: ObservableObject {
     }
 
     func remove(_ bvid: String) { items.removeAll { $0.bvid == bvid } }
+
+    func removeWhere(_ predicate: (VideoCard) -> Bool) { items.removeAll(where: predicate) }
 }
 
 @MainActor
@@ -141,6 +146,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var nowPlaying: PlayerController?
     @Published private(set) var nowCard: VideoCard?
     @Published private(set) var nowContext: PlayContext = .featured
+    #if os(iOS)
+    weak var activeLive: LiveController?
+    private var pendingUserMediaSelection = false
+    #endif
     /// Detail + like/coin/fav state of whatever is playing.
     let nowActions = VideoActions()
     var nowDetail: VideoDetail? { nowActions.detail }
@@ -228,9 +237,17 @@ final class AppModel: ObservableObject {
 
     /// Related videos of what was watched lately (newest first), led into the web feed's next first page.
     private var recentRelated: [VideoCard] = []
+    private var stagedRelatedDetail: VideoDetail?
 
-    /// Called when a video page has its details.
-    func noteWatched(_ d: VideoDetail) {
+    /// Stages related videos when a video opens; they are only promoted to 首页 after meaningful watch time.
+    func stageRelated(_ d: VideoDetail) {
+        stagedRelatedDetail = d
+    }
+
+    func maybePromoteRelated(bvid: String, realPlayed: Double, progress: Double, duration: Double, completed: Bool) {
+        guard let d = stagedRelatedDetail, d.bvid == bvid else { return }
+        guard FeedIntelligenceState.shouldPromoteRelated(realPlayed: realPlayed, progress: progress, duration: duration, completed: completed) else { return }
+        stagedRelatedDetail = nil
         let fresh = d.related.prefix(4).filter { $0.bvid != d.bvid }
         recentRelated.removeAll { r in fresh.contains { $0.bvid == r.bvid } }
         recentRelated.insert(contentsOf: fresh, at: 0)
@@ -321,7 +338,15 @@ final class AppModel: ObservableObject {
         HangRecorder.context.withLock { $0 = "page " + String(String(describing: r).prefix(60)) }
     }
 
-    func open(_ card: VideoCard, animated: Bool = true) { go(.video(card), animated: animated) }
+    func open(_ card: VideoCard, animated: Bool = true, userInitiated: Bool = true) {
+        if userInitiated {
+            FeedIntelligenceStore.shared.recordClick(bvid: card.bvid)
+        }
+        #if os(iOS)
+        pendingUserMediaSelection = userInitiated
+        #endif
+        go(.video(card), animated: animated)
+    }
 
     /// Shows a page in place of this one, with no stop in the back history (the next episode of a series).
     private func replace(with r: Route) {
@@ -366,8 +391,11 @@ final class AppModel: ObservableObject {
     }
 
     /// Another episode from the 选集 list: in place of the current one, so 返回 leaves the series.
-    func openEpisode(_ card: VideoCard) {
-        if case .video = route { replace(with: .video(card)) } else { open(card) }
+    func openEpisode(_ card: VideoCard, userInitiated: Bool = true) {
+        #if os(iOS)
+        pendingUserMediaSelection = userInitiated
+        #endif
+        if case .video = route { replace(with: .video(card)) } else { open(card, userInitiated: userInitiated) }
     }
 
     /// The episode before / after what's playing, when it is an episode.
@@ -378,8 +406,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Plays another episode: in its page if a video page is showing, otherwise in the bottom bar.
-    private func playEpisode(_ card: VideoCard) {
-        if case .video = route { replace(with: .video(card)) } else { playInBackground(card) }
+    private func playEpisode(_ card: VideoCard, userInitiated: Bool = false) {
+        if case .video = route {
+            #if os(iOS)
+            pendingUserMediaSelection = userInitiated
+            #endif
+            replace(with: .video(card))
+        } else {
+            playInBackground(card, userInitiated: userInitiated)
+        }
     }
 
     func openLive(_ roomId: Int) { go(.live(roomId)) }
@@ -462,7 +497,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Now playing
 
-    func setNowPlaying(_ p: PlayerController, card: VideoCard, context: PlayContext) {
+    func setNowPlaying(_ p: PlayerController, card: VideoCard, context: PlayContext, userInitiated: Bool? = nil) {
         if let old = nowPlaying, old !== p {
             if featured.owns(old) { old.pause() } else { old.stop() }
         }
@@ -473,12 +508,22 @@ final class AppModel: ObservableObject {
         #if os(macOS)
         InputRouter.shared.player = p
         #elseif os(iOS)
-        ExternalDisplayManager.shared.activeLive = nil
+        let initiated = userInitiated ?? pendingUserMediaSelection
+        pendingUserMediaSelection = false
+        activeLive = nil
         p.syncNowPlaying()
+        ExternalDisplayManager.shared.syncActiveMedia(userInitiated: initiated)
         #endif
         p.onEnd = { [weak self] in self?.playbackEnded() }
         if changed { Task { await nowActions.load(bvid: card.bvid) } }
     }
+
+    #if os(iOS)
+    func setActiveLive(_ live: LiveController?, userInitiated: Bool = false) {
+        activeLive = live
+        ExternalDisplayManager.shared.syncActiveMedia(userInitiated: userInitiated)
+    }
+    #endif
 
     /// ✕: stop what's playing and drop the bottom bar. 精选 keeps its player (paused) and takes it back when opened.
     func closeNowPlaying() {
@@ -489,38 +534,48 @@ final class AppModel: ObservableObject {
         #if os(macOS)
         InputRouter.shared.player = nil
         #elseif os(iOS)
-        if ExternalDisplayManager.shared.activeLive == nil { NowPlayingManager.shared.clear() }
+        pendingUserMediaSelection = false
+        ExternalDisplayManager.shared.syncActiveMedia(userInitiated: false)
+        if activeLive == nil { NowPlayingManager.shared.clear() }
         #endif
     }
 
     private func playbackEnded() {
         switch nowContext {
-        case .featured: if AppSettings.shared.featuredAutoNext { featured.next() }
+        case .featured: if AppSettings.shared.featuredAutoNext { featured.next(userInitiated: false) }
         case .video:
             // A series goes on to its next episode, as the official player does; the last one stops there.
             if nowCard?.episode != nil {
-                if let next = neighbourEpisode(next: true) { playEpisode(next) }
+                if let next = neighbourEpisode(next: true) { playEpisode(next, userInitiated: false) }
             } else if let p = nowPlaying, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i + 1 < d.pages.count {
-                playNext()
+                advanceNext(userInitiated: false)
             } else if AppSettings.shared.detailAutoNext {
-                playNext()
+                advanceNext(userInitiated: false)
             }
         }
     }
 
     func playNext() {
+        advanceNext(userInitiated: true)
+    }
+
+    private func advanceNext(userInitiated: Bool) {
         switch nowContext {
-        case .featured: featured.next()
+        case .featured: featured.next(userInitiated: userInitiated)
         case .video:
             if nowCard?.episode != nil {
-                if let next = neighbourEpisode(next: true) { playEpisode(next) }
+                if let next = neighbourEpisode(next: true) { playEpisode(next, userInitiated: userInitiated) }
                 return
             }
             guard let p = nowPlaying, let d = nowDetail else { return }
             if let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i + 1 < d.pages.count {
                 p.load(bvid: d.bvid, cid: d.pages[i + 1].cid, aid: d.aid, resume: false)
+                #if os(iOS)
+                ExternalDisplayManager.shared.syncActiveMedia(userInitiated: userInitiated)
+                #endif
             } else if let r = d.related.first {
-                if case .video = route { open(r) } else { playInBackground(r) }
+                if case .video = route { open(r, userInitiated: userInitiated) }
+                else { playInBackground(r, userInitiated: false) }
             }
         }
     }
@@ -531,7 +586,7 @@ final class AppModel: ObservableObject {
         case .video:
             guard let p = nowPlaying else { return }
             if p.clock.time < 5, let prev = neighbourEpisode(next: false) {
-                playEpisode(prev)
+                playEpisode(prev, userInitiated: true)
             } else if p.clock.time < 5, let d = nowDetail, let i = d.pages.firstIndex(where: { $0.cid == p.cid }), i > 0 {
                 p.load(bvid: d.bvid, cid: d.pages[i - 1].cid, aid: d.aid, resume: false)
             } else {
@@ -541,14 +596,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Starts a video in the bottom bar without leaving the current page.
-    func playInBackground(_ card: VideoCard) {
+    func playInBackground(_ card: VideoCard, userInitiated: Bool = false) {
+        if userInitiated {
+            FeedIntelligenceStore.shared.recordClick(bvid: card.bvid)
+        }
         Task {
             do {
                 let d = try await BiliAPI.shared.detail(bvid: card.bvid)
                 let p = PlayerController()
                 p.load(bvid: d.bvid, cid: card.cid ?? d.cid, aid: d.aid, episode: card.episode)
                 nowActions.detail = d
-                setNowPlaying(p, card: card, context: .video)
+                setNowPlaying(p, card: card, context: .video, userInitiated: userInitiated)
             } catch { notify(Lf("播放失败：%@", "\(error.localizedDescription)")) }
         }
     }
@@ -560,6 +618,7 @@ final class AppModel: ObservableObject {
         if account.loggedIn, let mid = account.mid {
             favFolders = (try? await BiliAPI.shared.favFolders(mid: mid)) ?? []
             MessageCenter.shared.startPolling()
+            FeedIntelligenceStore.shared.syncAccountHistoryIfNeeded()
         } else {
             favFolders = []
             MessageCenter.shared.stop()
@@ -579,6 +638,7 @@ final class AppModel: ObservableObject {
         account = Account()
         await refreshAccount()
         lists.removeAll()
+        FeedIntelligenceStore.shared.clearForLogout()
         await featured.reset()
         notify(L("已退出登录"))
     }
@@ -636,28 +696,7 @@ final class AppModel: ObservableObject {
         switch key {
         case "home":
             l = PagedList { [weak self] s in
-                // The phone feed while authorized; if it fails, this page (and the rest) come from the web feed.
-                let auth = AppFeedAuth.shared
-                if AppSettings.shared.appFeed, s["src"] != "web", auth.authorized {
-                    do {
-                        let token = try await auth.validToken()
-                        let r = try await AppAPI.feed(token: token, idx: Int(s["idx"] ?? "0") ?? 0)
-                        auth.lastError = nil
-                        return (r.cards, ["src": "app", "idx": "\(r.next)"], true)
-                    } catch where isCancellation(error) {
-                        // Cancelled, not refused: don't fall back to the web feed or tell the person it failed.
-                        throw CancellationError()
-                    } catch {
-                        log("app feed: \(error)")
-                        auth.lastError = error.localizedDescription
-                        self?.announceFeedFallback()
-                    }
-                }
-                let p = Int(s["p"] ?? "1")!
-                var cards = try await api.homeRecommend(page: p)
-                // The web feed hardly reacts to what was just watched, so lead with a few related videos of it.
-                if p == 1, let self { cards = self.relatedFirst(cards) }
-                return (cards, ["src": "web", "p": "\(p + 1)"], true)
+                try await Self.fetchHomeRecommendPage(state: s, model: self, api: api)
             }
         case "popular":
             l = PagedList { s in
@@ -675,6 +714,7 @@ final class AppModel: ObservableObject {
         case "history":
             l = PagedList { s in
                 let r = try await api.history(max: s["max"].flatMap(Int.init), viewAt: s["at"].flatMap(Int.init))
+                await MainActor.run { FeedIntelligenceStore.shared.mergeRemoteHistory(r.items) }
                 var st: [String: String] = [:]
                 if let m = r.max { st["max"] = "\(m)" }
                 if let a = r.viewAt { st["at"] = "\(a)" }
@@ -756,6 +796,109 @@ final class AppModel: ObservableObject {
                 notify(L("已从稍后再看移除"))
             } catch { notify(Lf("移除失败：%@", "\(error.localizedDescription)")) }
         }
+    }
+
+    func dislike(_ card: VideoCard, option: FeedDislikeOption?, blockOwner: Bool = false) {
+        let shouldBlockOwner = blockOwner || (option?.blocksOwner ?? false)
+        FeedIntelligenceStore.shared.recordDislike(bvid: card.bvid, ownerMid: card.ownerMid, blockOwner: shouldBlockOwner)
+        lists["home"]?.remove(card.bvid)
+        if shouldBlockOwner, let mid = card.ownerMid, mid > 0 {
+            lists["home"]?.removeWhere { $0.ownerMid == mid }
+        }
+        notify(option?.toast ?? (shouldBlockOwner ? L("将减少该 UP 主的推荐") : L("将减少相似内容推荐")))
+        guard let option, card.feedMeta != nil, AppFeedAuth.shared.authorized else { return }
+        Task {
+            do {
+                let token = try await AppFeedAuth.shared.validToken()
+                try await AppAPI.dislike(token: token, card: card, option: option)
+            } catch {
+                log("feed dislike: \(error)")
+            }
+        }
+    }
+
+    private static func fetchHomeRecommendPage(state initialState: [String: String], model: AppModel?, api: BiliAPI) async throws -> (items: [VideoCard], state: [String: String], more: Bool) {
+        let store = FeedIntelligenceStore.shared
+        let auth = AppFeedAuth.shared
+        var state = initialState
+        if state.isEmpty {
+            store.beginFeedBatch()
+        }
+
+        var collected: [VideoCard] = []
+        var softBackup: [VideoCard] = []
+        var seen = Set<String>()
+        var nextCursorState = state
+
+        for _ in 0..<3 {
+            let isFirstInChain = state.isEmpty
+            let rawCards: [VideoCard]
+            let nextState: [String: String]
+
+            if AppSettings.shared.appFeed, state["src"] != "web", auth.authorized {
+                do {
+                    let token = try await auth.validToken()
+                    var reqIdx = Int(state["idx"] ?? "") ?? 0
+                    var flush = 0
+                    if isFirstInChain {
+                        let cursor = store.appRefreshCursor()
+                        reqIdx = cursor.idx
+                        flush = cursor.flush
+                    }
+                    var r = try await AppAPI.feed(token: token, idx: reqIdx, pull: isFirstInChain, flush: flush)
+                    if isFirstInChain, r.cards.isEmpty, reqIdx > 0 {
+                        store.resetAppCursor()
+                        r = try await AppAPI.feed(token: token, idx: 0, pull: true, flush: 0)
+                    }
+                    auth.lastError = nil
+                    store.recordAppBatch(maxIdx: r.maxIdx, isRefresh: isFirstInChain)
+                    rawCards = await api.enrichFaces(r.cards)
+                    nextState = ["src": "app", "idx": "\(r.minIdx)"]
+                } catch where isCancellation(error) {
+                    throw CancellationError()
+                } catch {
+                    log("app feed: \(error)")
+                    auth.lastError = error.localizedDescription
+                    model?.announceFeedFallback()
+                    let isFirstWeb = (state["src"] != "web")
+                    let wp = store.nextWebParams()
+                    var cards = try await api.homeRecommend(freshIdx: wp.freshIdx, freshIdx1h: wp.freshIdx1h, brush: wp.brush, lastShowlist: wp.lastShowlist)
+                    store.recordWebShown(cards: cards)
+                    if isFirstWeb, let model { cards = model.relatedFirst(cards) }
+                    rawCards = cards
+                    nextState = ["src": "web", "p": "2"]
+                }
+            } else {
+                let p = Int(state["p"] ?? "1") ?? 1
+                let wp = store.nextWebParams()
+                var cards = try await api.homeRecommend(freshIdx: wp.freshIdx, freshIdx1h: wp.freshIdx1h, brush: wp.brush, lastShowlist: wp.lastShowlist)
+                store.recordWebShown(cards: cards)
+                if p == 1, let model { cards = model.relatedFirst(cards) }
+                rawCards = cards
+                nextState = ["src": "web", "p": "\(p + 1)"]
+            }
+
+            state = nextState
+            nextCursorState = nextState
+            if rawCards.isEmpty { break }
+
+            let filtered = store.filterHomeCards(rawCards)
+            for card in filtered.kept where seen.insert(card.bvid).inserted {
+                collected.append(card)
+            }
+            for card in filtered.softFallback where seen.insert(card.bvid).inserted {
+                softBackup.append(card)
+            }
+
+            if !AppSettings.shared.smartFeedFilter || collected.count >= 6 {
+                break
+            }
+        }
+
+        if collected.isEmpty, !softBackup.isEmpty {
+            collected = Array(softBackup.prefix(10))
+        }
+        return (collected, nextCursorState, true)
     }
 
     func copyLink(_ card: VideoCard) {
@@ -912,7 +1055,7 @@ final class FeaturedModel: ObservableObject {
             if page == 1, let seed = ProcessInfo.processInfo.environment["BILIMAC_FEATURED_SEED"],
                let d = try? await BiliAPI.shared.detail(bvid: seed) {
                 new.insert(VideoCard(bvid: d.bvid, cid: d.cid, aid: d.aid, title: d.title, cover: d.cover, owner: d.ownerName,
-                                     views: d.stat.view, danmaku: d.stat.danmaku, duration: d.duration, pubdate: d.pubdate), at: 0)
+                                     ownerMid: d.ownerMid, ownerFace: d.ownerFace, views: d.stat.view, danmaku: d.stat.danmaku, duration: d.duration, pubdate: d.pubdate), at: 0)
             }
             var seen = Set(items.map(\.bvid))
             items += new.filter { $0.cid != nil && seen.insert($0.bvid).inserted }
@@ -922,25 +1065,25 @@ final class FeaturedModel: ObservableObject {
         }
     }
 
-    func next() { move(1) }
-    func previous() { move(-1) }
+    func next(userInitiated: Bool = true) { move(1, userInitiated: userInitiated) }
+    func previous() { move(-1, userInitiated: true) }
     func jump(to card: VideoCard) {
         guard let i = items.firstIndex(of: card) else { return }
-        move(i - index)
+        move(i - index, userInitiated: true)
     }
 
-    private func move(_ d: Int) {
+    private func move(_ d: Int, userInitiated: Bool = true) {
         guard d != 0 else { return }
         let target = index + d
         guard target >= 0 else { return }
         guard target < items.count else {
-            if d > 0 { Task { await fetchMore(); if index + 1 < items.count { move(1) } } }
+            if d > 0 { Task { await fetchMore(); if index + 1 < items.count { move(1, userInitiated: userInitiated) } } }
             return
         }
         direction = d > 0 ? 1 : -1
         rememberPosition()
         index = target
-        activate()
+        activate(userInitiated: userInitiated)
         if index >= items.count - 3 { Task { await fetchMore(); preloadNeighbours() } }
     }
 
@@ -962,7 +1105,7 @@ final class FeaturedModel: ObservableObject {
         if positions.count > 200 { positions.removeAll() }
     }
 
-    private func activate() {
+    private func activate(userInitiated: Bool = true) {
         let saved = currentItem.flatMap { positions[$0.bvid] }
         guard let c = controller(for: index, autoplay: true), let item = currentItem else { return }
         for p in players.values where p !== c { p.pause() }
@@ -976,7 +1119,7 @@ final class FeaturedModel: ObservableObject {
         if let saved { c.flash("arrow.uturn.backward", Lf("从 %@ 继续", formatTime(saved))) }
         c.play()
         current = c
-        AppModel.shared.setNowPlaying(c, card: item, context: .featured)
+        AppModel.shared.setNowPlaying(c, card: item, context: .featured, userInitiated: userInitiated)
         preloadNeighbours()
     }
 
@@ -1001,6 +1144,12 @@ final class InputRouter {
     private var firedThisGesture = false
     private var lastFire = Date.distantPast
     private var lastArrowSeek = Date.distantPast
+    private weak var cachedScrollWindow: NSWindow?
+    private var cachedScrollPoint: NSPoint = .zero
+    private var cachedScrollRoute: Route?
+    private var cachedScrollHasTarget = false
+    private weak var cachedRedirectScrollView: NSScrollView?
+    private var cachedOverScrollView = false
     /// Seconds ← / → jump.
     static let seekStep: Double = 15
 
@@ -1073,25 +1222,71 @@ final class InputRouter {
         return e
     }
 
-    private func scroll(_ e: NSEvent) -> NSEvent? {
-        ScrollActivity.last = Date()
-        guard let win = e.window, let root = win.contentView, win.attachedSheet == nil else { return e }
-        var hit = root.hitTest(e.locationInWindow)   // hitTest takes the superview's (here the window's) coordinates
-        // Kept-alive pages sit under the shown one, transparent, and AppKit can still pick a hidden page's scroll
-        // view as the one under the pointer: every scroll then went to a page nobody could see, and nothing in the
-        // window scrolled. Hand such a scroll to the scroll view that's actually showing there.
-        if let h = hit, Self.isInvisible(h) {
-            hit = Self.visibleView(in: root, at: e.locationInWindow)
-            var v = hit
-            while let cur = v {
-                if let target = cur as? NSScrollView { target.scrollWheel(with: e); return nil }
-                v = cur.superview
-            }
+    private func invalidateScrollHitCacheIfEnded(_ e: NSEvent) {
+        if ((e.phase.contains(.ended) || e.phase.contains(.cancelled)) && e.momentumPhase.isEmpty)
+            || e.momentumPhase.contains(.ended)
+            || e.momentumPhase.contains(.cancelled) {
+            cachedScrollHasTarget = false
         }
+    }
+
+    private func scroll(_ e: NSEvent) -> NSEvent? {
+        ScrollActivity.mark()
+        guard let win = e.window, let root = win.contentView, win.attachedSheet == nil else {
+            cachedScrollHasTarget = false
+            return e
+        }
+        let loc = e.locationInWindow
+        let needsHitTest = !cachedScrollHasTarget
+            || win !== cachedScrollWindow
+            || cachedScrollRoute != model.route
+            || e.phase.contains(.began)
+            || (e.phase.isEmpty && e.momentumPhase.isEmpty)
+            || hypot(loc.x - cachedScrollPoint.x, loc.y - cachedScrollPoint.y) > 8
+
+        if needsHitTest {
+            var hit = root.hitTest(loc)   // hitTest takes the superview's (here the window's) coordinates
+            cachedRedirectScrollView = nil
+            cachedOverScrollView = false
+            // Kept-alive pages sit under the shown one, transparent, and AppKit can still pick a hidden page's scroll
+            // view as the one under the pointer: every scroll then went to a page nobody could see, and nothing in the
+            // window scrolled. Hand such a scroll to the scroll view that's actually showing there.
+            if let h = hit, Self.isInvisible(h) {
+                hit = Self.visibleView(in: root, at: loc)
+                var v = hit
+                while let cur = v {
+                    if let target = cur as? NSScrollView {
+                        cachedRedirectScrollView = target
+                        break
+                    }
+                    v = cur.superview
+                }
+            } else {
+                var v = hit
+                while let cur = v {
+                    if cur is NSScrollView {
+                        cachedOverScrollView = true
+                        break
+                    }
+                    v = cur.superview
+                }
+            }
+            cachedScrollWindow = win
+            cachedScrollPoint = loc
+            cachedScrollRoute = model.route
+            cachedScrollHasTarget = true
+        }
+
+        if let target = cachedRedirectScrollView, target.window === win {
+            invalidateScrollHitCacheIfEnded(e)
+            target.scrollWheel(with: e)
+            return nil
+        }
+
+        invalidateScrollHitCacheIfEnded(e)
         guard featuredActive else { return e }
         // Let scroll views (up-next column, menus) keep their own scrolling.
-        var v = hit
-        while let cur = v { if cur is NSScrollView { return e }; v = cur.superview }
+        if cachedOverScrollView { return e }
         if !e.momentumPhase.isEmpty { return nil }
         if e.phase.isEmpty {
             guard abs(e.scrollingDeltaY) > 0.5, Date().timeIntervalSince(lastFire) > 0.45 else { return nil }
