@@ -240,7 +240,7 @@ struct PhoneRootView: View {
                             .padding(.horizontal, 10)
                             .padding(.top, 2)
                             .padding(.bottom, 4)
-                            .animation(Motion.smooth, value: showsMiniPlayer)
+                            .animation(detailDrag.isDismissing ? nil : Motion.smooth, value: showsMiniPlayer)
                         }
                     }
             }
@@ -309,10 +309,11 @@ struct PhoneRootView: View {
 
             // Pushed detail / secondary routes on top
             if activeTab == nil {
+                let isVideoRoute: Bool = { if case .video = app.route { return true }; return false }()
                 pushedView(for: app.route)
                     .id(routeIdentity(app.route))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
+                    .transition(isVideoRoute ? .identity : .opacity)
                     .zIndex(2)
             }
         }

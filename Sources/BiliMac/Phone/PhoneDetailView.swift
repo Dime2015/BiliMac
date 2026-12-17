@@ -272,12 +272,9 @@ struct PhoneVideoDetailView: View {
             detailDrag.dragOffset = travelY
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) {
-                app.leaveVideos()
-                detailDrag.reset()
-            }
+            // Switch route with animations disabled while keeping dragOffset == travelY
+            // until PhoneVideoDetailView is fully unmounted (onDisappear resets detailDrag).
+            app.leaveVideos(animated: false)
         }
     }
 
