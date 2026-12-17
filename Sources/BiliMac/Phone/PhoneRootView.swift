@@ -16,6 +16,7 @@ struct PhoneRootView: View {
     @State private var showSearchOverlay = false
     @State private var searchInitialText = ""
     @State private var aliveTabs: Set<PhoneTab> = [.home]
+    @State private var lastRootTab: PhoneTab = .home
     @State private var rootHeight: CGFloat = 874
 
     enum PhoneTab: String, CaseIterable, Identifiable {
@@ -158,7 +159,10 @@ struct PhoneRootView: View {
             if h > 0 { rootHeight = h }
         }
         .onChange(of: app.route, initial: true) { _, r in
-            if let t = tabFor(r) { aliveTabs.insert(t) }
+            if let t = tabFor(r) {
+                aliveTabs.insert(t)
+                lastRootTab = t
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("BiliMacFocusSearch"))) { _ in
             searchInitialText = app.searchText
@@ -190,9 +194,10 @@ struct PhoneRootView: View {
     }
 
     @ViewBuilder private var rootBackdrop: some View {
+        let isDraggingVideo = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
         if app.immersive || app.layoutRoute == .featured {
             Color.black
-        } else if isPlayerDetailRoute {
+        } else if isPlayerDetailRoute && !isDraggingVideo {
             VStack(spacing: 0) {
                 Color.black.frame(height: 120)
                 Theme.panel
@@ -215,7 +220,7 @@ struct PhoneRootView: View {
                             VStack(spacing: 6) {
                                 if showsMiniPlayer, let player = app.nowPlaying {
                                     PhoneMiniPlayerBar(player: player)
-                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                        .transition(.opacity)
                                 }
                                 if showsBottomTabBar {
                                     PhoneBottomTabBar(
@@ -263,6 +268,7 @@ struct PhoneRootView: View {
 
     @ViewBuilder private var pageHost: some View {
         let isDraggingDetail = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
+        let dragP = isDraggingDetail ? min(max(detailDrag.dragOffset / max(220, rootHeight - 240), 0), 1) : 0
         let isHeroAnimating: Bool = {
             if case .video = app.route, hero.active != nil {
                 return hero.phase == .opening || hero.phase == .closing
@@ -275,12 +281,30 @@ struct PhoneRootView: View {
             // Keep main tab views alive so switching tabs preserves scroll position & data
             ForEach(Array(aliveTabs), id: \.self) { tab in
                 let isCurrent = app.route == tab.route
-                let visible = isCurrent || (revealUnderlay && tab == .home && activeTab == nil)
+                let visible = isCurrent || (revealUnderlay && tab == lastRootTab && activeTab == nil)
                 tabView(for: tab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(visible ? 1 : 0)
                     .allowsHitTesting(isCurrent)
                     .zIndex(isCurrent ? 1 : 0)
+            }
+
+            // Reveal the destination bottom Tab Bar smoothly behind the shrinking video player during pull-down
+            if isDraggingDetail && activeTab == nil {
+                VStack {
+                    Spacer()
+                    PhoneBottomTabBar(
+                        selected: lastRootTab,
+                        darkGlass: lastRootTab == .featured,
+                        unreadCount: messages.unread.total
+                    ) { _ in }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+                    .opacity(Double(min(1, dragP * 2.6)))
+                    .offset(y: (1 - min(1, dragP * 2.2)) * 22)
+                }
+                .allowsHitTesting(false)
+                .zIndex(1.5)
             }
 
             // Pushed detail / secondary routes on top

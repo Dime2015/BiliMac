@@ -16,20 +16,21 @@ struct PhoneInlinePlayer: View {
     let onMinimize: () -> Void
     let onFullscreen: () -> Void
     let onOpenDownload: (() -> Void)?
+    var suppressChrome: Bool = false
 
     @State private var activeSheet: PhonePlayerSheet?
 
     var body: some View {
         let externalActive = controller.isExternalPlaybackActive || extDisplay.isExternalDirectActive
-        let show = ui.visible && !externalActive
+        let show = ui.visible && !externalActive && !suppressChrome
 
         GeometryReader { g in
             ZStack {
                 Color.black
-                PlayerPicture(controller: controller, mode: .normal, aspectFill: false)
+                PlayerPicture(controller: controller, mode: .normal, aspectFill: suppressChrome)
                     .frame(width: g.size.width, height: g.size.height)
 
-                if !externalActive && !extDisplay.shouldSuppressLocalFXAndDanmaku {
+                if !externalActive && !extDisplay.shouldSuppressLocalFXAndDanmaku && !suppressChrome {
                     DanmakuOverlay(controller: controller, topInset: 4, bottomInset: 24)
                         .frame(width: g.size.width, height: g.size.height)
                 }
@@ -168,14 +169,13 @@ struct PhoneInlinePlayer: View {
                 .allowsHitTesting(show)
 
                 // Resting hairline progress when chrome is hidden
-                if !show {
+                if !show && !suppressChrome {
                     PhoneRestingProgress(clock: controller.clock)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .allowsHitTesting(false)
                 }
             }
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
         .background(Color.black)
         .clipped()
         .environment(\.colorScheme, .dark)

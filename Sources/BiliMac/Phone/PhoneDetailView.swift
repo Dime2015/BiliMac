@@ -34,13 +34,97 @@ struct PhoneVideoDetailView: View {
 
     var body: some View {
         GeometryReader { g in
+            let w = max(1, g.size.width)
+            let h = max(360, g.size.height)
+            let grabberH: CGFloat = 22
+            let startW = w
+            let startH = floor(w * 9 / 16)
+            let startX: CGFloat = 0
+            let startY: CGFloat = grabberH
+
+            // Exact target dock geometry matching PhoneRootView's PhoneMiniPlayerBar above PhoneBottomTabBar.
+            let dockH: CGFloat = PhoneMetrics.miniPlayerHeight
+            let dockW: CGFloat = max(200, w - 20)
+            let dockX: CGFloat = 10
+            let dockY: CGFloat = h - (4 + PhoneMetrics.tabBarHeight + 6 + dockH)
+            let endW: CGFloat = 56
+            let endH: CGFloat = 34
+            let endX: CGFloat = dockX + 10
+            let endY: CGFloat = dockY + (dockH - endH) / 2
+            let travelY = max(220, endY - startY)
+
             let dragActive = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
-            let p = detailDrag.progress(for: max(360, g.size.height))
+            let p = dragActive ? min(max(detailDrag.dragOffset / travelY, 0), 1) : 0
 
-            VStack(spacing: 0) {
-                TopPullGrabberBar(dragOffset: detailDrag.dragOffset, isDarkSurface: true)
-                    .background(Color.black)
+            // Linear 1:1 vertical tracking + smooth shrink toward the mini-player thumbnail slot.
+            let curW = startW + (endW - startW) * p
+            let curH = startH + (endH - startH) * p
+            let curX = startX + (endX - startX) * p
+            let curY = startY + (endY - startY) * p
+            let curRadius: CGFloat = dragActive ? (min(p / 0.14, 1) * (12 - 5 * p)) : 0
 
+            // YouTube-style collapse: detail page & black top cap dissolve rapidly, leaving only the floating player.
+            let contentOpacity = Double(max(0, 1 - p * 4.8))
+            let backdropOpacity = Double(max(0, 1 - p * 3.8))
+            let dockChromeOpacity = Double(max(0, min(1, (p - 0.55) / 0.40)))
+            let dockCardY = curY - (dockH - curH) / 2
+
+            ZStack(alignment: .topLeading) {
+                // Full-bleed opaque backing (pure black top cap + Theme.panel body) that dissolves immediately on pull.
+                if backdropOpacity > 0.001 {
+                    VStack(spacing: 0) {
+                        Color.black.frame(height: 120)
+                        Theme.panel
+                    }
+                    .ignoresSafeArea()
+                    .opacity(backdropOpacity)
+                    .allowsHitTesting(false)
+                }
+
+                // Top pull grabber bar (fades out immediately on drag start)
+                if contentOpacity > 0.001 {
+                    TopPullGrabberBar(dragOffset: detailDrag.dragOffset, isDarkSurface: true)
+                        .background(Color.black)
+                        .frame(width: w, height: grabberH)
+                        .opacity(contentOpacity)
+                        .allowsHitTesting(!dragActive)
+                }
+
+                // Detail sheet underneath the player: collapses & fades rapidly as soon as pull begins
+                if contentOpacity > 0.001 {
+                    PhoneTintedCanvas(tint: model.tint, tintHeight: 210) {
+                        VStack(spacing: 0) {
+                            detailTabBar
+                            ScrollView {
+                                switch selectedTab {
+                                case .overview:
+                                    overviewBody
+                                case .comments:
+                                    CommentsSection(model: model.comments)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, PhoneMetrics.pagePadH)
+                                        .padding(.vertical, 12)
+                                case .episodes:
+                                    episodesBody
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: w, height: max(0, h - (grabberH + startH)))
+                    .offset(y: curY + curH)
+                    .opacity(contentOpacity)
+                    .allowsHitTesting(!dragActive)
+                }
+
+                // Target mini-player capsule chrome materializing smoothly around the shrinking video near the dock
+                if dockChromeOpacity > 0.001 {
+                    dockPreviewCapsule(width: dockW, height: dockH)
+                        .offset(x: dockX, y: dockCardY)
+                        .opacity(dockChromeOpacity)
+                        .allowsHitTesting(false)
+                }
+
+                // Single continuous PhoneInlinePlayer instance morphing linearly from full 16:9 to 56×34 dock slot
                 PhoneInlinePlayer(
                     controller: model.player,
                     onBack: {
@@ -49,88 +133,54 @@ struct PhoneVideoDetailView: View {
                     },
                     onMinimize: {
                         Haptics.impact(.light)
-                        app.leaveVideos()
+                        animateMinimizeToDock(travelY: travelY)
                     },
                     onFullscreen: {
                         app.toggleAppFull()
                     },
-                    onOpenDownload: model.detail != nil ? { showDownloadSheet = true } : nil
+                    onOpenDownload: model.detail != nil ? { showDownloadSheet = true } : nil,
+                    suppressChrome: dragActive
                 )
+                .frame(width: curW, height: curH)
+                .clipShape(RoundedRectangle(cornerRadius: curRadius, style: .continuous))
+                .shadow(color: .black.opacity(dragActive ? Double(0.45 * (1 - dockChromeOpacity * 0.6)) : 0), radius: 18, y: 8)
                 .background(HeroAnchorView(ref: playerHeroAnchor))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phone-detail-space")) } action: {
-                    playerFrameInPage = $0
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phone-detail-space")) } action: { rect in
+                    if !dragActive { playerFrameInPage = rect }
                 }
-
-                // Tinted content area below player
-                PhoneTintedCanvas(tint: model.tint, tintHeight: 210) {
-                    VStack(spacing: 0) {
-                        detailTabBar
-                        ScrollView {
-                            switch selectedTab {
-                            case .overview:
-                                overviewBody
-                            case .comments:
-                                CommentsSection(model: model.comments)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, PhoneMetrics.pagePadH)
-                                    .padding(.vertical, 12)
-                            case .episodes:
-                                episodesBody
+                .offset(x: curX, y: curY)
+                .allowsHitTesting(!dragActive)
+            }
+            .coordinateSpace(name: "phone-detail-space")
+            .frame(width: w, height: h, alignment: .topLeading)
+            .opacity(hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1)
+            .background {
+                let isCurrentOuter: Bool = {
+                    if case .video(let c) = app.route { return c.bvid == model.card.bvid }
+                    return false
+                }()
+                TopPullGestureInstaller(
+                    contextKind: .detailPage,
+                    enabled: isCurrentOuter
+                        && !app.immersive
+                        && !extDisplay.isCinemaRemoteVisible
+                        && !extDisplay.isZeroBrightnessDimActive
+                        && !app.showLogin
+                        && !detailDrag.isDismissing,
+                    playerRectInAnchor: playerFrameInPage,
+                    onDrag: { dy in detailDrag.updateDrag(dy) },
+                    onEnd: { dy, vy in
+                        let shouldMinimize = (dy >= 96 && vy > -180) || (dy >= 28 && vy >= 520) || (dy >= travelY * 0.28)
+                        if shouldMinimize {
+                            animateMinimizeToDock(travelY: travelY)
+                        } else {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                                detailDrag.reset()
                             }
                         }
                     }
-                }
+                )
             }
-            .coordinateSpace(name: "phone-detail-space")
-            .frame(width: g.size.width, height: g.size.height)
-            .overlay(alignment: .top) {
-                TopPullHintPill(text: L("松手缩到底栏"), isVisible: detailDrag.isDragging, crossed: detailDrag.crossedDetent)
-            }
-            .background {
-                if !dragActive {
-                    VStack(spacing: 0) {
-                        Color.black.frame(height: 120)
-                        Theme.panel
-                    }
-                    .ignoresSafeArea()
-                }
-            }
-            .modifier(ConditionalCornerClip(active: dragActive, radius: max(12, p * 26)))
-            .scaleEffect(detailDrag.isDismissing ? 0.76 : (1 - p * 0.12), anchor: .bottom)
-            .offset(y: detailDrag.dragOffset)
-            .opacity((hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1) * (detailDrag.isDismissing ? 0 : Double(1 - p * 0.15)))
-            .background {
-                // Keep gesture anchor stationary (not shifted by dragOffset) by hosting at the outer GeometryReader level below.
-                Color.clear
-            }
-        }
-        .background {
-            let isCurrentOuter: Bool = {
-                if case .video(let c) = app.route { return c.bvid == model.card.bvid }
-                return false
-            }()
-            TopPullGestureInstaller(
-                contextKind: .detailPage,
-                enabled: isCurrentOuter
-                    && !app.immersive
-                    && !extDisplay.isCinemaRemoteVisible
-                    && !extDisplay.isZeroBrightnessDimActive
-                    && !app.showLogin
-                    && !detailDrag.isDismissing,
-                playerRectInAnchor: playerFrameInPage,
-                onDrag: { dy in detailDrag.updateDrag(dy) },
-                onEnd: { dy, vy in
-                    if TopPullArbitration.shouldCommit(dy: Double(dy), vy: Double(vy)) {
-                        Haptics.impact(.soft)
-                        detailDrag.reset()
-                        app.leaveVideos()
-                    } else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                            detailDrag.reset()
-                        }
-                    }
-                }
-            )
         }
         .task { await model.start() }
         .onAppear {
@@ -212,6 +262,73 @@ struct PhoneVideoDetailView: View {
                 .phoneSheetStyle()
             }
         }
+    }
+
+    private func animateMinimizeToDock(travelY: CGFloat) {
+        guard !detailDrag.isDismissing else { return }
+        Haptics.impact(.soft)
+        detailDrag.isDismissing = true
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.90)) {
+            detailDrag.dragOffset = travelY
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                app.leaveVideos()
+                detailDrag.reset()
+            }
+        }
+    }
+
+    private func dockPreviewCapsule(width: CGFloat, height: CGFloat) -> some View {
+        let title = (model.detail?.title.isEmpty == false ? model.detail?.title : nil) ?? model.card.title
+        let owner = (model.detail?.ownerName.isEmpty == false ? model.detail?.ownerName : nil) ?? model.card.owner
+        return HStack(spacing: 10) {
+            Color.clear.frame(width: 56, height: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.isEmpty ? L("正在播放") : title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if !owner.isEmpty {
+                    Text(owner)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Image(systemName: model.player.clock.playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.panel)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.text, in: Circle())
+                Image(systemName: "forward.end.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 30, height: 30)
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                    .frame(width: 28, height: 28)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: width, height: height)
+        .background {
+            ZStack {
+                Theme.elevated.opacity(0.84)
+                Rectangle().fill(.ultraThinMaterial)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(Theme.text.opacity(0.11), lineWidth: 0.75)
+        )
+        .shadow(color: Theme.shadow.opacity(0.28), radius: 14, y: 5)
     }
 
     // MARK: - Sticky Tab Bar
@@ -611,18 +728,6 @@ struct PhoneVideoDetailView: View {
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
-    }
-}
-
-private struct ConditionalCornerClip: ViewModifier {
-    let active: Bool
-    let radius: CGFloat
-    func body(content: Content) -> some View {
-        if active {
-            content.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        } else {
-            content
-        }
     }
 }
 
