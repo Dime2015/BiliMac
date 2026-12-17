@@ -36,10 +36,6 @@ struct PhoneVideoDetailView: View {
         GeometryReader { g in
             let dragActive = detailDrag.isDragging || detailDrag.isDismissing || detailDrag.dragOffset > 0.5
             let p = detailDrag.progress(for: max(360, g.size.height))
-            let isCurrent: Bool = {
-                if case .video(let c) = app.route { return c.bvid == model.card.bvid }
-                return false
-            }()
 
             VStack(spacing: 0) {
                 TopPullGrabberBar(dragOffset: detailDrag.dragOffset, isDarkSurface: true)
@@ -104,29 +100,37 @@ struct PhoneVideoDetailView: View {
             .offset(y: detailDrag.dragOffset)
             .opacity((hero.active?.bvid == model.card.bvid ? hero.detailOpacity : 1) * (detailDrag.isDismissing ? 0 : Double(1 - p * 0.15)))
             .background {
-                TopPullGestureInstaller(
-                    contextKind: .detailPage,
-                    enabled: isCurrent
-                        && !app.immersive
-                        && !extDisplay.isCinemaRemoteVisible
-                        && !extDisplay.isZeroBrightnessDimActive
-                        && !app.showLogin
-                        && !detailDrag.isDismissing,
-                    playerRectInAnchor: playerFrameInPage,
-                    onDrag: { dy in detailDrag.updateDrag(dy) },
-                    onEnd: { dy, vy in
-                        if TopPullArbitration.shouldCommit(dy: Double(dy), vy: Double(vy)) {
-                            Haptics.impact(.soft)
+                // Keep gesture anchor stationary (not shifted by dragOffset) by hosting at the outer GeometryReader level below.
+                Color.clear
+            }
+        }
+        .background {
+            let isCurrentOuter: Bool = {
+                if case .video(let c) = app.route { return c.bvid == model.card.bvid }
+                return false
+            }()
+            TopPullGestureInstaller(
+                contextKind: .detailPage,
+                enabled: isCurrentOuter
+                    && !app.immersive
+                    && !extDisplay.isCinemaRemoteVisible
+                    && !extDisplay.isZeroBrightnessDimActive
+                    && !app.showLogin
+                    && !detailDrag.isDismissing,
+                playerRectInAnchor: playerFrameInPage,
+                onDrag: { dy in detailDrag.updateDrag(dy) },
+                onEnd: { dy, vy in
+                    if TopPullArbitration.shouldCommit(dy: Double(dy), vy: Double(vy)) {
+                        Haptics.impact(.soft)
+                        detailDrag.reset()
+                        app.leaveVideos()
+                    } else {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                             detailDrag.reset()
-                            app.leaveVideos()
-                        } else {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                detailDrag.reset()
-                            }
                         }
                     }
-                )
-            }
+                }
+            )
         }
         .task { await model.start() }
         .onAppear {

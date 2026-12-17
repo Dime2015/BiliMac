@@ -242,21 +242,39 @@ struct TopPullGestureInstaller: UIViewRepresentable {
         private func acceptsStartPoint(localPt: CGPoint, bounds: CGRect, hasScrollView: Bool) -> Bool {
             let w = max(bounds.width, 1)
             let h = max(bounds.height, 1)
-            guard bounds.contains(localPt) else { return false }
+            if Platform.isPhone && parent.contextKind == .detailPage {
+                // Allow touches starting slightly above local y=0 (top edge of grabber bar just below Dynamic Island).
+                let expanded = CGRect(x: bounds.minX, y: bounds.minY - 28, width: bounds.width, height: bounds.height + 28)
+                guard expanded.contains(localPt) else { return false }
+            } else {
+                guard bounds.contains(localPt) else { return false }
+            }
 
             switch parent.contextKind {
             case .detailPage:
                 if Platform.isPhone {
-                    // On iPhone, only claim the top grabber band full-width so player left/right flanks stay free for brightness/volume.
-                    if localPt.y <= 32 {
+                    // 1. Grabber bar & upper margin (full width, including just below Dynamic Island)
+                    if localPt.y <= 48 {
                         return true
                     }
-                    if parent.playerRectInAnchor.width > 10 && parent.playerRectInAnchor.contains(localPt) {
-                        let relX = (localPt.x - parent.playerRectInAnchor.minX) / max(parent.playerRectInAnchor.width, 1)
-                        let relY = (localPt.y - parent.playerRectInAnchor.minY) / max(parent.playerRectInAnchor.height, 1)
-                        return relX >= 0.28 && relX <= 0.72 && relY <= 0.62
+                    // 2. Anywhere on the portrait inline player (full width) above the bottom scrubber strip,
+                    //    plus the sticky tab bar right underneath the player.
+                    if parent.playerRectInAnchor.width > 10 {
+                        let playerPullZone = CGRect(
+                            x: parent.playerRectInAnchor.minX,
+                            y: parent.playerRectInAnchor.minY,
+                            width: parent.playerRectInAnchor.width,
+                            height: max(40, parent.playerRectInAnchor.height - 28)
+                        )
+                        if playerPullZone.contains(localPt) {
+                            return true
+                        }
+                        if localPt.y >= parent.playerRectInAnchor.maxY && localPt.y <= parent.playerRectInAnchor.maxY + 46 {
+                            return true
+                        }
                     }
-                    if hasScrollView && localPt.y <= 220 {
+                    // 3. At-top ScrollView handoff across the upper 70% of the page.
+                    if hasScrollView && localPt.y <= h * 0.70 {
                         return true
                     }
                     return false
@@ -330,10 +348,11 @@ struct TopPullGestureInstaller: UIViewRepresentable {
 
             let winPt = touch.location(in: win)
             let safe = win.safeAreaInsets
-            let leftGuard = Platform.isPhone ? max(24, safe.left + 8) : 24
+            let leftGuard = Platform.isPhone ? max(16, safe.left + 6) : 24
             if winPt.x < leftGuard { return false } // Reserve left edge for edge-back / landscape Dynamic Island.
             if Platform.isPhone {
-                if winPt.y < max(14, safe.top + 4) { return false } // Reserve Dynamic Island & Notification/Control Center zone.
+                let topGuard: CGFloat = parent.contextKind == .detailPage ? 34 : max(14, safe.top + 4)
+                if winPt.y < topGuard { return false } // Reserve top bezel for Notification/Control Center without blocking grabber bar.
             } else if parent.contextKind == .fullscreenPlayer && winPt.y < 14 {
                 return false // Reserve top edge for iPadOS Control Center / multitasking.
             }

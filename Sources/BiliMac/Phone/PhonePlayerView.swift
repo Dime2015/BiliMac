@@ -37,7 +37,7 @@ struct PhoneInlinePlayer: View {
                 TouchPlayerGestureLayer(
                     controller: controller,
                     ui: ui,
-                    allowVerticalDrag: true,
+                    allowVerticalDrag: false,
                     topSafeInset: 8,
                     horizontalSafeInset: 8
                 ) {
@@ -103,6 +103,7 @@ struct PhoneInlinePlayer: View {
                         ui.activity()
                     }
                     .padding(.horizontal, 12)
+                    .topPullExcluded()
 
                     HStack(spacing: 4) {
                         PhonePlayPauseIcon(clock: controller.clock, size: 17, hitSize: 40) {
