@@ -98,10 +98,12 @@
 		8E43320EB5220C4A7CC32BAE /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED88064B0D1D57A7FB4601A /* AppModel.swift */; };
 		9219C0AB8AA9580CB3789C0E /* PhoneRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6079AB046229147E5BFA9D5E /* PhoneRootView.swift */; };
 		9402545618531AEF008BE63B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = DD75EE3B7748AF4F5C1B562C /* Localizable.strings */; };
+		95B7B492D2D63DECE316E146 /* PhonePortraitVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76ADDA2E9B1FA9EE6DE593BF /* PhonePortraitVideoView.swift */; };
 		9893E9F16E6FFD1CBC879806 /* PersonMask.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA925BA444F809274835D76F /* PersonMask.swift */; };
 		9B59D00B17E12924B5B994EF /* PhoneSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1EF483DF4CD90196366ADF /* PhoneSettingsView.swift */; };
 		A1AF86592A22D7C601F7DD3F /* MediaToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1AEA7A446932C4BC02E869F /* MediaToolbox.framework */; };
 		A28C1FF0705FC28ECCA44923 /* SuperRes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8033BD089B17F8129A64B5D5 /* SuperRes.swift */; };
+		A2AB464A028BEFFD374FC7BC /* PhonePortraitVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76ADDA2E9B1FA9EE6DE593BF /* PhonePortraitVideoView.swift */; };
 		A2DBCD989F1A1FFC490836BA /* PhoneHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DCB63DF5F2691032D10D157 /* PhoneHomeView.swift */; };
 		A342F7F4426470566C3CB819 /* BiliAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C7044B5AF3D392BFD7A56BB /* BiliAPI.swift */; };
 		A3F15AF4F2AA41A2083A8A0C /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211EFA177C25287AF8E26859 /* Util.swift */; };
@@ -225,6 +227,7 @@
 		6F3A0FED1B2C1D6E00AA9112 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = Localizable.strings; sourceTree = "<group>"; };
 		6F583DF2C1BCD2EA8B231D6E /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		74A7D50F01EF5E34E4C2FFC6 /* ExternalPlaybackState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalPlaybackState.swift; sourceTree = "<group>"; };
+		76ADDA2E9B1FA9EE6DE593BF /* PhonePortraitVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePortraitVideoView.swift; sourceTree = "<group>"; };
 		76B3026DA112D2E791321796 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		7ADDC46466E013BFC7891FFB /* UpNextDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextDock.swift; sourceTree = "<group>"; };
 		7D6F63BCDC264A426B535608 /* PhoneDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneDesignSystem.swift; sourceTree = "<group>"; };
@@ -398,6 +401,7 @@
 				DFF504AB77834B7F5A7DFEB6 /* PhoneHubAndLibraryView.swift */,
 				36B8AD8C8BAAEE968CE3FF83 /* PhoneLiveView.swift */,
 				DB3B0360C5355368FA88C633 /* PhonePlayerView.swift */,
+				76ADDA2E9B1FA9EE6DE593BF /* PhonePortraitVideoView.swift */,
 				6079AB046229147E5BFA9D5E /* PhoneRootView.swift */,
 				7FA5D7C6F474B03037FDEE96 /* PhoneSearchView.swift */,
 				6A1EF483DF4CD90196366ADF /* PhoneSettingsView.swift */,
@@ -644,6 +648,7 @@
 				657E5452BD107FDFDC504E96 /* PhoneHubAndLibraryView.swift in Sources */,
 				F70B96E4C1C102ADAFB2A73C /* PhoneLiveView.swift in Sources */,
 				BF0E6C9782D299C9C7112B5D /* PhonePlayerView.swift in Sources */,
+				A2AB464A028BEFFD374FC7BC /* PhonePortraitVideoView.swift in Sources */,
 				E20FA8AEDB531E19FDA1D3FD /* PhoneRootView.swift in Sources */,
 				39341EC8B0E123B0360798D6 /* PhoneSearchView.swift in Sources */,
 				9B59D00B17E12924B5B994EF /* PhoneSettingsView.swift in Sources */,
@@ -719,6 +724,7 @@
 				5372F6D7F3EE31C4DA16AD42 /* PhoneHubAndLibraryView.swift in Sources */,
 				AA43AC17F65F44339F07FCC9 /* PhoneLiveView.swift in Sources */,
 				E4D7458D2A73460AFE6E954F /* PhonePlayerView.swift in Sources */,
+				95B7B492D2D63DECE316E146 /* PhonePortraitVideoView.swift in Sources */,
 				9219C0AB8AA9580CB3789C0E /* PhoneRootView.swift in Sources */,
 				0024D822588234E6997E5452 /* PhoneSearchView.swift in Sources */,
 				6A6A337C5391D1BDFF8F175C /* PhoneSettingsView.swift in Sources */,
@@ -757,7 +763,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 37;
+				CURRENT_PROJECT_VERSION = 38;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -950,7 +956,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 37;
+				CURRENT_PROJECT_VERSION = 38;
 				INFOPLIST_FILE = Resources/iPadOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

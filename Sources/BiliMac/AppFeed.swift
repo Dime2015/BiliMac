@@ -204,7 +204,9 @@ enum AppAPI {
     }
 
     private static func card(_ j: JSON) -> VideoCard? {
-        guard j.str("card_goto") == "av" || j.str("goto") == "av" else { return nil }
+        let cardGoto = j.str("card_goto") ?? ""
+        let goto = j.str("goto") ?? ""
+        guard cardGoto == "av" || goto == "av" || cardGoto == "vertical_av" || goto == "vertical_av" else { return nil }
         let args = j.obj("args"), player = j.obj("player_args"), up = j.obj("up_args")
         guard let aid = args?.int("aid") ?? player?.int("aid") ?? j.int("param"), aid > 0 else { return nil }
         // cover_left_icon: 1 = plays, 3 = danmaku (the second slot is sometimes something else).
@@ -224,7 +226,7 @@ enum AppAPI {
             }
         }
         let feedMeta = FeedCardMeta(
-            goto: j.str("goto") ?? "av",
+            goto: goto.isEmpty ? "av" : goto,
             param: j.str("param") ?? "\(aid)",
             idx: j.int("idx"),
             trackID: j.str("track_id"),
@@ -233,6 +235,9 @@ enum AppAPI {
             dislikeOptions: dislikeOptions,
             feedbackOptions: feedbackOptions
         )
+        let parsedDim = VideoDimension.parse(j.obj("dimension"))
+            ?? VideoDimension.parse(player?.obj("dimension"))
+            ?? ((cardGoto == "vertical_av" || goto == "vertical_av") ? VideoDimension(width: 1080, height: 1920) : nil)
         return VideoCard(
             bvid: av2bv(aid), cid: player?.int("cid").flatMap { $0 > 0 ? $0 : nil }, aid: aid,
             title: plainTitle(j.str("title") ?? ""), cover: imageURL(j.str("cover")),
@@ -243,7 +248,8 @@ enum AppAPI {
             danmaku: danmaku,
             duration: player?.int("duration") ?? parseDurationText(j.str("cover_right_text")),
             reason: reason.flatMap { $0.isEmpty ? nil : $0 },
-            feedMeta: feedMeta)
+            feedMeta: feedMeta,
+            dimension: parsedDim)
     }
 }
 

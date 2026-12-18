@@ -1,6 +1,51 @@
 #if os(iOS)
 import SwiftUI
 
+/// Smart iPhone `.video(card)` router: opens vertical videos directly into full-screen portrait mode
+/// (`PhonePortraitVideoView`) and horizontal videos into the classic detail page (`PhoneVideoDetailView`),
+/// seamlessly handing off the running player if portrait aspect ratio is discovered after detail/stream loads.
+struct PhoneVideoScreen: View {
+    @EnvironmentObject var app: AppModel
+    let card: VideoCard
+    @State private var preferClassicDetail = false
+    @State private var classicOverrideCard: VideoCard?
+    @State private var handoffCard: VideoCard?
+    @State private var handoffPlayer: PlayerController?
+    @State private var handoffDetail: VideoDetail?
+
+    var body: some View {
+        if !preferClassicDetail && (card.isPortrait || handoffCard != nil) {
+            PhonePortraitVideoView(
+                seedCard: handoffCard ?? card,
+                adoptedPlayer: handoffPlayer,
+                adoptedDetail: handoffDetail,
+                actions: app.nowActions,
+                onSwitchToClassicDetail: { activeCard in
+                    handoffCard = nil
+                    handoffPlayer = nil
+                    handoffDetail = nil
+                    classicOverrideCard = activeCard
+                    preferClassicDetail = true
+                }
+            )
+        } else {
+            let targetCard = classicOverrideCard ?? card
+            PhoneVideoDetailView(
+                card: targetCard,
+                allowAutoPortraitHandoff: !preferClassicDetail,
+                onEnterPortraitMode: { activeCard, player, detail in
+                    preferClassicDetail = false
+                    classicOverrideCard = nil
+                    handoffCard = activeCard
+                    handoffPlayer = player
+                    handoffDetail = detail
+                }
+            )
+            .id(targetCard.bvid)
+        }
+    }
+}
+
 /// Dedicated iPhone Portrait Video & Bangumi Detail Page.
 struct PhoneVideoDetailView: View {
     @EnvironmentObject var app: AppModel
@@ -9,6 +54,9 @@ struct PhoneVideoDetailView: View {
     @ObservedObject private var hero = HeroTransitionCoordinator.shared
     @ObservedObject private var extDisplay = ExternalDisplayManager.shared
     @StateObject private var model: DetailModel
+
+    let allowAutoPortraitHandoff: Bool
+    let onEnterPortraitMode: ((VideoCard, PlayerController, VideoDetail?) -> Void)?
 
     @State private var selectedTab: Tab = .overview
     @State private var expandDesc = false
@@ -22,7 +70,13 @@ struct PhoneVideoDetailView: View {
         case overview, comments, episodes
     }
 
-    init(card: VideoCard) {
+    init(
+        card: VideoCard,
+        allowAutoPortraitHandoff: Bool = true,
+        onEnterPortraitMode: ((VideoCard, PlayerController, VideoDetail?) -> Void)? = nil
+    ) {
+        self.allowAutoPortraitHandoff = allowAutoPortraitHandoff
+        self.onEnterPortraitMode = onEnterPortraitMode
         _model = StateObject(wrappedValue: DetailModel(card: card))
     }
 
@@ -136,7 +190,12 @@ struct PhoneVideoDetailView: View {
                         animateMinimizeToDock(travelY: travelY)
                     },
                     onFullscreen: {
-                        app.toggleAppFull()
+                        if model.detail?.isPortrait == true || model.player.isPortraitVideo,
+                           let onEnterPortraitMode {
+                            onEnterPortraitMode(model.card, model.player, model.detail)
+                        } else {
+                            app.toggleAppFull()
+                        }
                     },
                     onOpenDownload: model.detail != nil ? { showDownloadSheet = true } : nil,
                     suppressChrome: dragActive
@@ -192,7 +251,14 @@ struct PhoneVideoDetailView: View {
         .onChange(of: model.player.phase) { _, p in
             if p == .ready {
                 HeroTransitionCoordinator.shared.notifyPlayerReady(bvid: model.card.bvid)
+                checkPortraitHandoff()
             }
+        }
+        .onChange(of: model.detail?.bvid) { _, _ in
+            checkPortraitHandoff()
+        }
+        .onChange(of: model.player.video?.height) { _, _ in
+            checkPortraitHandoff()
         }
         .onDisappear { detailDrag.reset() }
         .sheet(isPresented: $showCoinSheet) {
@@ -261,6 +327,20 @@ struct PhoneVideoDetailView: View {
                 .presentationDragIndicator(.visible)
                 .phoneSheetStyle()
             }
+        }
+    }
+
+    private func checkPortraitHandoff() {
+        guard allowAutoPortraitHandoff, let onEnterPortraitMode else { return }
+        if model.detail?.isPortrait == true || model.player.isPortraitVideo {
+            HeroTransitionCoordinator.shared.cancel()
+            var cardCopy = model.card
+            if let dim = model.detail?.dimension {
+                cardCopy.dimension = dim
+            } else if let v = model.player.video, v.width > 0, v.height > 0 {
+                cardCopy.dimension = VideoDimension(width: v.width, height: v.height)
+            }
+            onEnterPortraitMode(cardCopy, model.player, model.detail)
         }
     }
 

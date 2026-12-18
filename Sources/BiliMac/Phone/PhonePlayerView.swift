@@ -704,7 +704,7 @@ enum PhonePlayerSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-private struct PhonePlayerModalRouter: View {
+struct PhonePlayerModalRouter: View {
     let sheet: PhonePlayerSheet
     @ObservedObject var controller: PlayerController
     let onDismiss: () -> Void

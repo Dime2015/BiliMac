@@ -50,6 +50,11 @@ final class PlayerController: ObservableObject {
     var superResStatus: String?
     /// Size of the current video track, for deciding whether upscaling helps.
     var pictureSourceSize: CGSize { video.map { CGSize(width: $0.width, height: $0.height) } ?? .zero }
+    /// True when the active video track has vertical (portrait) dimensions (e.g. 9:16, 3:4).
+    var isPortraitVideo: Bool {
+        guard let v = video, v.width > 0, v.height > 0 else { return false }
+        return Double(v.height) > Double(v.width) * 1.05
+    }
     /// HDR / Dolby Vision tracks keep the system's own HDR pipeline.
     var isHDR: Bool { video.map { $0.id == 125 || $0.id == 126 } ?? false }
 

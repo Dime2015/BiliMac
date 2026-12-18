@@ -163,12 +163,17 @@ struct PhoneCompactVideoCard: View {
 
     var body: some View {
         Button {
-            HeroTransitionCoordinator.shared.openWithHero(
-                card: card,
-                sourceAnchor: heroAnchor,
-                sourceRadius: PhoneMetrics.cardRadius,
-                app: AppModel.shared
-            )
+            if card.isPortrait {
+                Haptics.impact(.light)
+                AppModel.shared.open(card)
+            } else {
+                HeroTransitionCoordinator.shared.openWithHero(
+                    card: card,
+                    sourceAnchor: heroAnchor,
+                    sourceRadius: PhoneMetrics.cardRadius,
+                    app: AppModel.shared
+                )
+            }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 // Exact 16:9 thumbnail
@@ -276,12 +281,17 @@ struct PhoneWideVideoCard: View {
 
     var body: some View {
         Button {
-            HeroTransitionCoordinator.shared.openWithHero(
-                card: card,
-                sourceAnchor: heroAnchor,
-                sourceRadius: 12,
-                app: AppModel.shared
-            )
+            if card.isPortrait {
+                Haptics.impact(.light)
+                AppModel.shared.open(card)
+            } else {
+                HeroTransitionCoordinator.shared.openWithHero(
+                    card: card,
+                    sourceAnchor: heroAnchor,
+                    sourceRadius: 12,
+                    app: AppModel.shared
+                )
+            }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Color.clear
@@ -388,12 +398,17 @@ struct PhoneVideoRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button {
-                HeroTransitionCoordinator.shared.openWithHero(
-                    card: card,
-                    sourceAnchor: heroAnchor,
-                    sourceRadius: 8,
-                    app: AppModel.shared
-                )
+                if card.isPortrait {
+                    Haptics.impact(.light)
+                    AppModel.shared.open(card)
+                } else {
+                    HeroTransitionCoordinator.shared.openWithHero(
+                        card: card,
+                        sourceAnchor: heroAnchor,
+                        sourceRadius: 8,
+                        app: AppModel.shared
+                    )
+                }
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     Color.clear

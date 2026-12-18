@@ -340,7 +340,7 @@ struct PhoneRootView: View {
     @ViewBuilder private func pushedView(for route: Route) -> some View {
         switch route {
         case .video(let card):
-            PhoneVideoDetailView(card: card)
+            PhoneVideoScreen(card: card)
         case .region(let id):
             PhoneRegionView(regionId: id)
         case .search(let query):

@@ -3,6 +3,25 @@ import Foundation
 import BiliMacState
 #endif
 
+struct VideoDimension: Hashable {
+    let width: Int
+    let height: Int
+
+    /// True for genuine vertical videos (9:16, 3:4, 4:5, etc.), excluding square 1:1.
+    var isPortrait: Bool {
+        width > 0 && height > 0 && Double(height) > Double(width) * 1.05
+    }
+
+    static func parse(_ j: JSON?) -> VideoDimension? {
+        guard let j else { return nil }
+        let rawW = j.int("width") ?? 0
+        let rawH = j.int("height") ?? 0
+        guard rawW > 0, rawH > 0 else { return nil }
+        let rotated = (j.int("rotate") ?? 0) == 1
+        return VideoDimension(width: rotated ? rawH : rawW, height: rotated ? rawW : rawH)
+    }
+}
+
 struct VideoCard: Identifiable, Hashable {
     var bvid: String
     var cid: Int? = nil
@@ -27,6 +46,9 @@ struct VideoCard: Identifiable, Hashable {
     var badge: String? = nil
     /// Phone feed recommendation metadata (`three_point_v2`, `track_id`, `idx`, etc.).
     var feedMeta: FeedCardMeta? = nil
+    /// Video pixel dimensions when provided by the feed/archive API (used on iPhone to open vertical videos in portrait mode).
+    var dimension: VideoDimension? = nil
+    var isPortrait: Bool { dimension?.isPortrait == true }
     var id: String { bvid }
 
     var url: URL {
@@ -50,7 +72,8 @@ struct VideoCard: Identifiable, Hashable {
             pubdate: j.int("pubdate").map { Date(timeIntervalSince1970: TimeInterval($0)) },
             progress: j.int("progress"),
             reason: j.obj("rcmd_reason")?.str("content").flatMap { $0.isEmpty ? nil : $0 },
-            highlights: keywordHighlights(j.str("title") ?? ""))
+            highlights: keywordHighlights(j.str("title") ?? ""),
+            dimension: VideoDimension.parse(j.obj("dimension")))
     }
 }
 
@@ -88,6 +111,8 @@ struct VideoDetail {
     let partition: String
     /// The ep_id when this archive is a 番剧 / 国创 … episode (its page redirects to bangumi/play/ep…).
     var episodeID: Int? = nil
+    var dimension: VideoDimension? = nil
+    var isPortrait: Bool { dimension?.isPortrait == true }
 
     static func parse(_ d: JSON) -> VideoDetail? {
         guard let v = d.obj("View"), let aid = v.int("aid"), let bvid = v.str("bvid") else { return nil }
@@ -116,7 +141,8 @@ struct VideoDetail {
             partition: v.str("tname_v2") ?? v.str("tname") ?? "",
             episodeID: v.str("redirect_url").flatMap { u in
                 u.range(of: #"/bangumi/play/ep(\d+)"#, options: .regularExpression).flatMap { Int(u[$0].dropFirst(16)) }
-            })
+            },
+            dimension: VideoDimension.parse(v.obj("dimension")) ?? VideoDimension.parse(v.arr("pages").first?.obj("dimension")))
     }
 }
 

@@ -23,15 +23,17 @@ struct PhoneFeaturedView: View {
             let videoH = g.size.width * 9 / 16
             ZStack {
                 if let player = feed.current, let item = feed.currentItem {
+                    let isVertical = item.isPortrait || player.isPortraitVideo || actions.detail?.isPortrait == true
+                    let mediaH = isVertical ? g.size.height : videoH
                     ZStack {
-                        // Centered 16:9 video + danmaku + tap-to-play/pause (strictly clipped to screen width)
+                        // Video + danmaku + tap-to-play/pause (adapts cleanly for both 16:9 landscape and 9:16 portrait videos)
                         ZStack {
                             Color.black
                             PlayerPicture(controller: player, mode: .normal, aspectFill: false)
-                                .frame(width: g.size.width, height: videoH)
+                                .frame(width: g.size.width, height: mediaH)
                             if settings.danmakuOn {
-                                DanmakuOverlay(controller: player, topInset: 6, bottomInset: 6)
-                                    .frame(width: g.size.width, height: videoH)
+                                DanmakuOverlay(controller: player, topInset: isVertical ? safe.top + 48 : 6, bottomInset: isVertical ? 180 : 6)
+                                    .frame(width: g.size.width, height: mediaH)
                             }
                             PhaseOverlay(controller: player)
                             FlashView(controller: player)
@@ -46,9 +48,9 @@ struct PhoneFeaturedView: View {
                                     player.togglePlay()
                                 }
                         }
-                        .frame(width: g.size.width, height: videoH)
+                        .frame(width: g.size.width, height: mediaH)
                         .clipped()
-                        .offset(y: -48 + swipeOffset * 0.45)
+                        .offset(y: (isVertical ? 0 : -48) + swipeOffset * 0.45)
 
                         // Top header (strictly below Dynamic Island safe area)
                         HStack(spacing: 10) {
@@ -76,22 +78,24 @@ struct PhoneFeaturedView: View {
                             }
                             .buttonStyle(.pressable)
 
-                            Button {
-                                Haptics.impact(.light)
-                                app.toggleAppFull()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.system(size: 11.5, weight: .bold))
-                                    Text(L("横屏"))
-                                        .font(.system(size: 12, weight: .bold))
+                            if !isVertical {
+                                Button {
+                                    Haptics.impact(.light)
+                                    app.toggleAppFull()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                        Text(L("横屏"))
+                                            .font(.system(size: 12, weight: .bold))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(.white.opacity(0.15), in: Capsule())
                                 }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .frame(height: 32)
-                                .background(.white.opacity(0.15), in: Capsule())
+                                .buttonStyle(.pressable)
                             }
-                            .buttonStyle(.pressable)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, max(safe.top, 8) + 4)
